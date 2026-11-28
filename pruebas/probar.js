@@ -1302,6 +1302,21 @@ test('link personal: quien organiza lo genera, la persona crea su contraseña y 
   assert.ok(g.pedir({ accion: 'entrarConClave', id: s.id, persona, clave: 'nuevaclave1' }).ok);
 });
 
+test('inicio: mail y contraseña abren mis eventos', () => {
+  const g = cargar('https://app/');
+  const { s, id } = cuatroFamilias(g);
+  escribirFila(g, s.id, (x) => { x.ingreso = 'clave'; });
+  assert.ok(g.pedir({ accion: 'reclamar', id: s.id, persona: id('A1'), clave: 'navidad2026' }).ok);
+  const entrar = (mail, clave) => g.pedir({ accion: 'entrarConMail', mail, clave });
+  assert.match(entrar('a1@x.com', 'mala-clave').error, /no coinciden/);
+  assert.match(entrar('b1@x.com', 'navidad2026').error, /no coinciden/);
+  const r = entrar('A1@x.com', 'navidad2026');
+  assert.ok(r.ok, r.error);
+  const ev = r.datos.eventos.find((e) => !e.admin);
+  assert.equal(ev.persona, id('A1'));
+  assert.ok(g.pedir({ accion: 'yo', id: s.id, token: ev.token }).ok);
+});
+
 test('sorteo familiar: cada adulto gestiona las preferencias de su pareja, no la elimina', () => {
   const g = cargar('https://app/');
   const { s, id } = cuatroFamilias(g);

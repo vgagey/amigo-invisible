@@ -265,12 +265,18 @@ function cargando() { mostrar(h('p', { class: 'suave' }, 'Cargando…')); }
 function pantallaIngreso() {
   const aviso = zonaAviso();
   const zona = h('div', { class: 'grupo' }, formulario(aviso, async (d) => {
+    if (d.clave) {
+      const r = await pedir('entrarConMail', { mail: d.mail, clave: d.clave });
+      r.eventos.forEach(({ admin, ...s }) => recordar(admin ? { ...s, admin: true, persona: 'admin' } : s));
+      return ir('#/portal');
+    }
     await pedir('acceder', { mail: d.mail });
     zona.replaceChildren(h('p', { class: 'entra' }, 'Listo. Si ese mail participa de un sorteo, te llega tu acceso.'), h('p', { class: 'suave chico' }, 'Si no lo ves, buscalo en correo no deseado.'));
   },
     campo('Tu mail', h('input', { name: 'mail', type: 'email', maxlength: 100, autocomplete: 'email', placeholder: 'nombre@mail.com' })),
+    campo('Tu contraseña', h('input', { name: 'clave', type: 'password', maxlength: 100, autocomplete: 'current-password' })),
     aviso, enviar('Entrar'),
-    h('p', { class: 'suave chico' }, 'Te llega tu acceso. Sin claves para recordar.')));
+    h('p', { class: 'suave chico' }, 'Si todavía no creaste tu contraseña, dejala vacía y te llega tu acceso por mail.')));
   montar(h('main', { class: 'centro' },
     h('div', { class: 'bienvenida entra' }, imagen('flor', 'img/flor.svg'), h('b', {}, MARCA.nombre), h('p', { class: 'suave' }, MARCA.lema)),
     h('div', { class: 'ficha vidrio entra e2' },

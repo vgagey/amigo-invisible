@@ -87,6 +87,7 @@ var ACCIONES_ = {
   entrarConClave: entrarConClave_,
   reclamar: reclamar_,
   claveConLink: claveConLink_,
+  entrarConMail: entrarConMail_,
   // Quien organiza
   admin: function (p) { return verAdmin_(abrirAdmin_(p)); },
   guardarEvento: conAdmin_(guardarEvento_),
@@ -1226,6 +1227,43 @@ function claveConLink_(pedido) {
     p.enlace = '';
     if (!p.validada) p.validada = ahora_();
     return abrirSesion_(s, p);
+  });
+}
+
+/** Desde el inicio: mail + contraseña abre todos los eventos de esa persona (y su panel si organiza). */
+function entrarConMail_(pedido) {
+  return conCandado_(function () {
+    var mail = validarMail_(pedido.mail);
+    if (!mail) throw aviso_('Completá tu mail.');
+    var cache = CacheService.getScriptCache();
+    var clave = 'clavemail:' + huella_(mail);
+    var fallos = Number(cache.get(clave) || 0);
+    if (fallos >= INTENTOS_CLAVE) throw aviso_('Demasiados intentos. Esperá 15 minutos.');
+    var eventos = [];
+    (enSupabase_() ? delMail_(mail) : todos_()).forEach(function (s) {
+      var suyas = s.personas.filter(function (p) {
+        if (!p.validada || !p.clave || (p.mail !== mail && p.correo !== mail)) return false;
+        var partes = String(p.clave).split('$');
+        return huellaClave_(partes[0], String(pedido.clave || '')) === partes[1];
+      });
+      if (!suyas.length) return;
+      suyas.forEach(function (p) {
+        var r = abrirSesion_(s, p);
+        eventos.push({ id: s.id, persona: r.persona, nombre: r.nombre, token: r.token, encuentro: s.evento.nombre, fecha: s.evento.fecha });
+      });
+      if (s.organizador.mail === mail) {
+        var token = nuevoToken_();
+        s.admins = (s.admins || []).concat(huella_(token)).slice(-5);
+        guardar_(s);
+        eventos.push({ id: s.id, admin: true, token: token, encuentro: s.evento.nombre, fecha: s.evento.fecha });
+      }
+    });
+    if (!eventos.length) {
+      cache.put(clave, String(fallos + 1), 900);
+      throw aviso_('El mail o la contraseña no coinciden.');
+    }
+    cache.remove(clave);
+    return { eventos: eventos };
   });
 }
 
