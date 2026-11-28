@@ -1197,6 +1197,8 @@ function reclamar_(pedido) {
     var s = abrir_(pedido.id);
     if (s.ingreso !== 'clave') throw aviso_('En este sorteo se entra con el PIN del mail.');
     var p = personaLibre_(s, pedido.persona);
+    // Si quien organiza cargó su mail, tiene que coincidir: nadie toma un nombre ajeno.
+    if (p.correo && validarMail_(pedido.mail) !== p.correo) throw aviso_('Ese mail no es el que cargó quien organiza para ' + p.nombre + '.');
     p.clave = nuevaClave_(pedido.clave);
     p.validada = ahora_();
     return abrirSesion_(s, p);

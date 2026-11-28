@@ -1263,10 +1263,11 @@ test('contraseña: se crea con sesión, permite entrar con mail y contraseña, l
 test('ingreso por contraseña: el primero que elige un nombre crea su contraseña; solo en eventos marcados', () => {
   const g = cargar('https://app/');
   const { s, id } = cuatroFamilias(g);
-  const reclamar = (n, clave) => g.pedir({ accion: 'reclamar', id: s.id, persona: id(n), clave });
+  const reclamar = (n, clave, mail = n.toLowerCase() + '@x.com') => g.pedir({ accion: 'reclamar', id: s.id, persona: id(n), clave, mail });
   assert.match(reclamar('A1', 'navidad2026').error, /PIN del mail/, 'sin la marca del evento no se puede');
   escribirFila(g, s.id, (x) => { x.ingreso = 'clave'; });
   assert.equal(g.pedir({ accion: 'grupo', id: s.id }).datos.ingreso, 'clave');
+  assert.match(reclamar('A1', 'navidad2026', 'b1@x.com').error, /no es el que cargó/, 'sin el mail cargado no toma el nombre');
   assert.match(reclamar('A1', '1234').error, /8 caracteres/);
   const r = reclamar('A1', 'navidad2026');
   assert.ok(r.ok, r.error);
@@ -1306,7 +1307,7 @@ test('inicio: mail y contraseña abren mis eventos', () => {
   const g = cargar('https://app/');
   const { s, id } = cuatroFamilias(g);
   escribirFila(g, s.id, (x) => { x.ingreso = 'clave'; });
-  assert.ok(g.pedir({ accion: 'reclamar', id: s.id, persona: id('A1'), clave: 'navidad2026' }).ok);
+  assert.ok(g.pedir({ accion: 'reclamar', id: s.id, persona: id('A1'), clave: 'navidad2026', mail: 'a1@x.com' }).ok);
   const entrar = (mail, clave) => g.pedir({ accion: 'entrarConMail', mail, clave });
   assert.match(entrar('a1@x.com', 'mala-clave').error, /no coinciden/);
   assert.match(entrar('b1@x.com', 'navidad2026').error, /no coinciden/);
@@ -1321,7 +1322,7 @@ test('sorteo familiar: cada adulto gestiona las preferencias de su pareja, no la
   const g = cargar('https://app/');
   const { s, id } = cuatroFamilias(g);
   escribirFila(g, s.id, (x) => { x.ingreso = 'clave'; });
-  const a1 = { id: s.id, token: g.pedir({ accion: 'reclamar', id: s.id, persona: id('A1'), clave: 'navidad2026' }).datos.token };
+  const a1 = { id: s.id, token: g.pedir({ accion: 'reclamar', id: s.id, persona: id('A1'), clave: 'navidad2026', mail: 'a1@x.com' }).datos.token };
   const yo = g.pedir({ accion: 'yo', ...a1 }).datos;
   const pareja = yo.aCargo.find((n) => n.persona === id('A2'));
   assert.ok(pareja && pareja.pareja, 'la pareja aparece para gestionar');

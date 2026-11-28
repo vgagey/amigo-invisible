@@ -1215,13 +1215,14 @@ function pantallaPin(id, p, ingreso) {
           campo('Tu contraseña', clave('clave', 'current-password')), aviso, enviar('Entrar'))
         : formulario(aviso, async (d) => {
           if (d.clave !== d.repetir) throw new Error('Las contraseñas no coinciden.');
-          listo(await pedir('reclamar', { id, persona: p.id, clave: d.clave }));
+          listo(await pedir('reclamar', { id, persona: p.id, clave: d.clave, mail: d.mail }));
         },
-          h('p', { class: 'suave' }, `Creá tu contraseña para entrar como ${p.nombre}. Mínimo 8 caracteres. Guardala: la vas a usar para volver a entrar.`),
+          h('p', { class: 'suave' }, `Para confirmar que sos ${p.nombre}, escribí tu mail y creá tu contraseña. Mínimo 8 caracteres. Guardala: la vas a usar para volver a entrar.`),
+          campo('Tu mail', h('input', { name: 'mail', type: 'email', maxlength: 100, autocomplete: 'email' })),
           campo('Contraseña', clave('clave', 'new-password')), campo('Repetir contraseña', clave('repetir', 'new-password')), aviso, enviar('Entrar')),
       h('p', { class: 'chico suave' }, p.validada ? 'Si no te acordás de la contraseña, pedile a quien organiza que libere tu nombre.' : 'Elegí solo tu propio nombre.'),
       otra);
-    document.querySelector('input[type=password]')?.focus();
+    document.querySelector(p.validada ? 'input[type=password]' : 'input')?.focus();
     return;
   }
   if (p.validada) {
