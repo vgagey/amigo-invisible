@@ -609,7 +609,7 @@ test('relaciones: no dan permisos y hay un único responsable', () => {
   const nico = s.por('Nico').id;
   guardarPerfil(g, a, perfil({ recibir: 'de Nico' }), { persona: nico });
   const yoB = g.pedir({ accion: 'yo', ...b }).datos;
-  assert.ok(yoB.aCargo.length === 0 && !JSON.stringify(yoB.aCargo).includes('Nico') && !JSON.stringify(yoB).includes('de Nico'), 'el otro progenitor no ve su lista');
+  assert.ok(yoB.aCargo.filter((n) => !n.pareja).length === 0 && !JSON.stringify(yoB.aCargo).includes('Nico') && !JSON.stringify(yoB).includes('de Nico'), 'el otro progenitor no ve su lista');
   assert.deepEqual(yoB.deOtro, [{ nombre: 'Nico', responsable: 'Ana' }], 'solo sabe quién es el responsable');
   for (const accion of ['descubrir', 'guardarPerfil', 'dejarDeCompartir']) assert.match(g.pedir({ accion, ...b, persona: nico, datos: perfil() }).error, /no está a tu cargo/);
   assert.match(guardarPerfil(g, b, perfil(), { perfil: 'nuevo', nombre: 'nico' }).error, /tiene un responsable/, 'no lo incorpora de nuevo');
@@ -1153,13 +1153,13 @@ test('menores: mail propio y gestión compartida en la familia', () => {
   assert.ok(g.pedir({ accion: 'yo', ...m }).ok);
   // Gestión compartida: la decide el responsable, solo con su pareja o el otro progenitor
   let yb = g.pedir({ accion: 'yo', ...b }).datos;
-  assert.deepEqual([yb.aCargo.length, yb.deOtro.map((x) => x.responsable)], [0, ['Ana', 'Ana']]);
+  assert.deepEqual([yb.aCargo.filter((n) => !n.pareja).length, yb.deOtro.map((x) => x.responsable)], [0, ['Ana', 'Ana']]);
   assert.match(g.pedir({ accion: 'compartirGestion', ...b, persona: leo, con: beto, activo: true }).error, /Solo el responsable/);
   assert.match(g.pedir({ accion: 'compartirGestion', ...a, persona: leo, con: caro, activo: true }).error, /pareja o con su otro progenitor/);
   assert.deepEqual(g.pedir({ accion: 'yo', ...a }).datos.aCargo.find((x) => x.nombre === 'Leo').compartible, [{ persona: beto, nombre: 'Beto', activo: false }]);
   assert.ok(g.pedir({ accion: 'compartirGestion', ...a, persona: leo, con: beto, activo: true }).ok);
   yb = g.pedir({ accion: 'yo', ...b }).datos;
-  assert.deepEqual([yb.aCargo.map((x) => [x.nombre, x.responsable]), yb.deOtro.map((x) => x.nombre)], [[['Leo', 'Ana']], ['Mia']]);
+  assert.deepEqual([yb.aCargo.filter((n) => !n.pareja).map((x) => [x.nombre, x.responsable]), yb.deOtro.map((x) => x.nombre)], [[['Leo', 'Ana']], ['Mia']]);
   assert.ok(guardarPerfil(g, b, perfil({ recibir: 'de Beto para Leo' }), { persona: leo }).ok, 'quien gestiona carga sus datos');
   assert.equal(g.pedir({ accion: 'yo', ...a }).datos.aCargo.find((x) => x.nombre === 'Leo').lista.recibir, 'de Beto para Leo', 'y la familia ve lo mismo');
   assert.match(g.pedir({ accion: 'compartirGestion', ...b, persona: leo, con: ana, activo: false }).error, /Solo el responsable/, 'no puede sacar al responsable');
@@ -1278,6 +1278,44 @@ test('ingreso por contraseña: el primero que elige un nombre crea su contraseñ
   assert.ok(entrar('navidad2026').ok, 'vuelve a entrar sin mail');
   assert.ok(s.ad('liberar', { persona: id('A1') }).ok);
   assert.ok(reclamar('A1', 'nuevaclave1').ok, 'quien organiza libera el nombre y se puede volver a tomar');
+});
+
+test('link personal: quien organiza lo genera, la persona crea su contraseña y entra; sirve una vez', () => {
+  const g = cargar('https://app/');
+  const { s, id } = cuatroFamilias(g);
+  assert.match(s.ad('linkPersonal', { persona: id('A1') }).error, /contraseña/, 'solo en eventos por contraseña');
+  escribirFila(g, s.id, (x) => { x.ingreso = 'clave'; });
+  assert.match(s.ad('linkPersonal', { persona: id('ha1') }).error, /adulto/);
+  const url = s.ad('linkPersonal', { persona: id('A1') }).datos.url;
+  const [, , , persona, token] = url.split('#')[1].split('/');
+  assert.equal(persona, id('A1'));
+  const usar = (clave, t = token) => g.pedir({ accion: 'claveConLink', id: s.id, persona, token: t, clave });
+  assert.match(usar('1234').error, /8 caracteres/);
+  assert.equal(usar('navidad2026', 'otro').sinAcceso, true);
+  const r = usar('navidad2026');
+  assert.ok(r.ok, r.error);
+  assert.ok(g.pedir({ accion: 'yo', id: s.id, token: r.datos.token }).ok);
+  assert.equal(usar('navidad2027').sinAcceso, true, 'sirve una vez');
+  assert.ok(g.pedir({ accion: 'entrarConClave', id: s.id, persona, clave: 'navidad2026' }).ok, 'después entra con su contraseña');
+  const otro = s.ad('linkPersonal', { persona }).datos.url.split('/').pop();
+  assert.ok(usar('nuevaclave1', otro).ok, 'un link nuevo reemplaza la contraseña olvidada');
+  assert.ok(g.pedir({ accion: 'entrarConClave', id: s.id, persona, clave: 'nuevaclave1' }).ok);
+});
+
+test('sorteo familiar: cada adulto gestiona las preferencias de su pareja, no la elimina', () => {
+  const g = cargar('https://app/');
+  const { s, id } = cuatroFamilias(g);
+  escribirFila(g, s.id, (x) => { x.ingreso = 'clave'; });
+  const a1 = { id: s.id, token: g.pedir({ accion: 'reclamar', id: s.id, persona: id('A1'), clave: 'navidad2026' }).datos.token };
+  const yo = g.pedir({ accion: 'yo', ...a1 }).datos;
+  const pareja = yo.aCargo.find((n) => n.persona === id('A2'));
+  assert.ok(pareja && pareja.pareja, 'la pareja aparece para gestionar');
+  assert.ok(!yo.aCargo.some((n) => n.persona === id('B1')));
+  assert.ok(guardarPerfil(g, { ...a1, persona: id('A2') }, perfil({ recibir: 'libros' })).ok);
+  assert.match(g.pedir({ accion: 'eliminarMisDatos', ...a1, persona: id('A2') }).error, /a tu cargo/);
+  assert.match(guardarPerfil(g, { ...a1, persona: id('B1') }, perfil({ recibir: 'x' })).error, /a tu cargo/);
+  assert.ok(s.ad('reglaFamilia', { activa: false }).ok);
+  assert.ok(!g.pedir({ accion: 'yo', ...a1 }).datos.aCargo.some((n) => n.persona === id('A2')), 'sin sorteo familiar, no');
 });
 
 /* ---------- Supabase: solo con YORI_ALMACEN=supabase y una base local ---------- */

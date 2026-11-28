@@ -86,6 +86,7 @@ var ACCIONES_ = {
   existen: existen_,
   entrarConClave: entrarConClave_,
   reclamar: reclamar_,
+  claveConLink: claveConLink_,
   // Quien organiza
   admin: function (p) { return verAdmin_(abrirAdmin_(p)); },
   guardarEvento: conAdmin_(guardarEvento_),
@@ -110,6 +111,7 @@ var ACCIONES_ = {
   invitar: invitar_,
   simular: simular_,
   linkFamilia: linkFamilia_,
+  linkPersonal: linkPersonal_,
   pedirEmergencia: pedirEmergencia_,
   verSorteo: verSorteo_,
   // Participantes
@@ -173,6 +175,7 @@ function verAdmin_(s) {
     organizador: s.organizador.nombre,
     evento: s.evento,
     estado: s.estado,
+    ingreso: s.ingreso === 'clave' ? 'clave' : 'mail',
     personas: s.personas.map(function (p) {
       return {
         id: p.id, nombre: p.nombre, tipo: p.tipo, telefono: p.telefono || '', correo: p.correo || '', mail: p.mail, responsable: p.responsable || '',
@@ -704,7 +707,7 @@ function rechazarMail_(pedido) {
 function eliminarMisDatos_(pedido) {
   return conCandado_(function () {
     var s = abrir_(pedido.id);
-    var p = personaPedida_(s, pedido);
+    var p = personaPedida_(s, pedido, true);
     if (!enSupabase_()) throw aviso_('Todavía no se puede desde acá. Pedíselo a quien organiza.');
     llamar_('select yori.eliminar_persona(?, ?)::text', [s.id, p.id]);
     return {};
@@ -1199,6 +1202,33 @@ function reclamar_(pedido) {
   });
 }
 
+/** Link personal que genera quien organiza (para mandar por privado): abre la creación de contraseña de esa
+ * persona. Sirve una vez; generar otro anula el anterior. Si ya tenía contraseña, la reemplaza. */
+function linkPersonal_(pedido) {
+  return conCandado_(function () {
+    var s = abrirAdmin_(pedido);
+    if (s.ingreso !== 'clave') throw aviso_('El link personal es para sorteos con ingreso por contraseña.');
+    var p = buscarPersona_(s, pedido.persona);
+    if (p.tipo !== 'adulto') throw aviso_('Elegí un adulto.');
+    var token = nuevoToken_();
+    p.enlace = huella_(token);
+    guardar_(s);
+    return { url: URL_APP + '#/c/' + s.id + '/' + p.id + '/' + token };
+  });
+}
+
+function claveConLink_(pedido) {
+  return conCandado_(function () {
+    var s = abrir_(pedido.id);
+    var p = buscarPersona_(s, pedido.persona);
+    if (!p.enlace || p.enlace !== huella_(String(pedido.token || ''))) throw sinAcceso_('Este link ya se usó o fue reemplazado. Pedile uno nuevo a quien organiza.');
+    p.clave = nuevaClave_(pedido.clave);
+    p.enlace = '';
+    if (!p.validada) p.validada = ahora_();
+    return abrirSesion_(s, p);
+  });
+}
+
 function entrarConClave_(pedido) {
   return conCandado_(function () {
     var s = abrir_(pedido.id);
@@ -1248,7 +1278,8 @@ function yo_(pedido) {
     miFamilia: s.reglaFamilia !== true ? [] : (function (grupo) {
       return s.personas.filter(function (x) { return x.id !== p.id && grupo[x.id] === grupo[p.id]; }).map(function (x) { return x.nombre; });
     })(familias_(s)),
-    aCargo: s.personas.filter(function (x) { return gestiona_(x, p); }).map(function (x) {
+    aCargo: s.personas.filter(function (x) { return gestiona_(x, p) || parejaFamiliar_(s, x, p); }).map(function (x) {
+      if (parejaFamiliar_(s, x, p)) return { persona: x.id, nombre: x.nombre, pareja: true, deseos: textoDeseos_(x), lista: leerLista_(x.deseos), regala: regala_(s, x), vio: x.vio === true, responsable: '', compartible: [] };
       var con = s.personas.filter(function (y) { return y.tipo === 'adulto' && y.id !== p.id && (y.id === p.pareja || (x.padres || []).indexOf(y.id) !== -1); });
       return {
         persona: x.id, nombre: x.nombre, deseos: textoDeseos_(x), lista: leerLista_(x.deseos), regala: regala_(s, x), vio: x.vio === true,
@@ -1277,12 +1308,17 @@ function regala_(s, p) {
 }
 
 /** La propia persona o un niño que gestiona. */
-function personaPedida_(s, pedido) {
+function personaPedida_(s, pedido, sinPareja) {
   var yo = personaConToken_(s, pedido.token);
   if (!pedido.persona || pedido.persona === yo.id) return yo;
   var otra = buscarPersona_(s, pedido.persona);
-  if (!gestiona_(otra, yo)) throw aviso_('Esta persona no está a tu cargo.');
+  if (!gestiona_(otra, yo) && (sinPareja || !parejaFamiliar_(s, otra, yo))) throw aviso_('Esta persona no está a tu cargo.');
   return otra;
+}
+
+/** En sorteos familiares, cada adulto gestiona también a su pareja (no puede eliminar sus datos). */
+function parejaFamiliar_(s, otra, yo) {
+  return s.reglaFamilia === true && otra.tipo === 'adulto' && !!yo.pareja && yo.pareja === otra.id && otra.pareja === yo.id;
 }
 
 /** El responsable, o un adulto de la familia con quien compartió la gestión. */

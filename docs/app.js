@@ -231,11 +231,12 @@ function ir(ruta) {
 async function navegar() {
   const mio = ++turno;
   const vigente = () => mio === turno;
-  const [, ruta, id, extra] = location.hash.split('/');
+  const [, ruta, id, extra, otro] = location.hash.split('/');
   try {
     if (ruta === 'a') await pantallaAdmin(id, extra, vigente);
     else if (ruta === 'g') await pantallaGrupo(id, extra, vigente);
     else if (ruta === 's') await abrirLink(id, extra, vigente);
+    else if (ruta === 'c') await pantallaLinkPersonal(id, extra, otro, vigente);
     else if (ruta === 'm') await pantallaRegalo(id, extra, vigente);
     else if (ruta === 'f') await pantallaFamilia(id, extra, vigente);
     else if (ruta === 'e') await abrirMisEventos(id, vigente);
@@ -552,6 +553,7 @@ async function pantallaAdmin(id, token, vigente) {
         p.correo && !p.validada ? accion(p.envio === 'enviado' ? 'Reenviar invitación' : 'Invitar', '', 'invitar') : null,
         !abierto() && !p.validada && !p.responsable ? abrir('Corregir datos', corregir) : null,
         !abierto() && p.validada ? accion('Reenviar link', '', 'reenviar') : null,
+        s.ingreso === 'clave' && p.tipo === 'adulto' ? enlace('Link personal', () => { d.close(); linkPersonal(p); }) : null,
         p.validada ? abrir('Corregir mail', corregirMail) : null,
         p.validada ? accion('Liberar', `¿Liberar el nombre de ${p.nombre}? Se corta el acceso de ${p.mail}. Se borran su lista y las de todos los menores a su cargo.`, 'liberar') : null,
         abierto() ? accion('Quitar', `¿Quitar a ${p.nombre}?`, 'quitarPersona') : null));
@@ -718,6 +720,24 @@ async function pantallaAdmin(id, token, vigente) {
       }
       d.close();
     }, uno(1, 'Adulto', false), uno(2, 'Pareja', true), aviso, enviar('Sumar')));
+  }
+
+  /** Link para que una persona cree su contraseña y entre. Se manda por privado. */
+  function linkPersonal(p) {
+    const pregunta = p.validada
+      ? `${p.nombre} ya entró. Con este link crea una contraseña nueva y la anterior deja de servir. ¿Generarlo?`
+      : `¿Generar el link personal de ${p.nombre}? Quien lo tenga entra como ${p.nombre}. Si ya había uno, deja de servir.`;
+    if (!confirm(pregunta)) return;
+    pedirAdmin('linkPersonal', { persona: p.id }).then(({ url }) => {
+      const aviso = zonaAviso();
+      const texto = `${s.evento.nombre}: entrá con este link, creá tu contraseña y mirá a quién le regalás. Es solo para vos. ${url}`;
+      ventana('Link personal de ' + p.nombre,
+        h('p', {}, `Mandáselo solo a ${p.nombre}, por privado. Sirve una vez: crea su contraseña y entra.`),
+        h('div', { class: 'acciones' },
+          h('a', { class: 'boton', href: 'https://wa.me/?text=' + encodeURIComponent(texto), target: '_blank', rel: 'noopener' }, 'WhatsApp'),
+          enlace('Copiar link', async () => { try { await navigator.clipboard.writeText(url); aviso.decir('Copiado', 'verde'); } catch { aviso.decir(url); } })),
+        aviso);
+    }, (error) => ventana('No se pudo generar', h('p', {}, error.message)));
   }
 
   /** Un solo link para toda la familia: muestra sus regalos. También sirve para verificarlos. */
@@ -1247,6 +1267,27 @@ function pantallaPin(id, p, ingreso) {
   zona.querySelector('input').focus();
 }
 
+/** Link personal que manda quien organiza: la persona crea su contraseña y entra. */
+async function pantallaLinkPersonal(id, persona, token, vigente) {
+  cargando();
+  const grupo = await pedir('grupo', { id });
+  if (!vigente()) return;
+  const p = grupo.personas.find((x) => x.id === persona);
+  if (!p) return ir(`#/g/${id}`);
+  const aviso = zonaAviso();
+  const clave = (nombre) => h('input', { name: nombre, type: 'password', maxlength: 100, autocomplete: 'new-password' });
+  mostrarNavidad('Hola, ' + p.nombre, null,
+    formulario(aviso, async (d) => {
+      if (d.clave !== d.repetir) throw new Error('Las contraseñas no coinciden.');
+      const r = await pedir('claveConLink', { id, persona: p.id, token, clave: d.clave });
+      recordar({ id, persona: r.persona, nombre: r.nombre, token: r.token });
+      location.replace(`#/m/${id}/${r.persona}`);
+    },
+      h('p', { class: 'suave' }, `Creá tu contraseña para entrar como ${p.nombre}. Mínimo 8 caracteres. Guardala: la vas a usar para volver a entrar desde el link del grupo.`),
+      campo('Contraseña', clave('clave')), campo('Repetir contraseña', clave('repetir')), aviso, enviar('Entrar')));
+  document.querySelector('input[type=password]')?.focus();
+}
+
 async function abrirLink(id, token, vigente) {
   cargando();
   const yo = await pedir('yo', { id, token });
@@ -1550,7 +1591,7 @@ async function pantallaRegalo(id, persona, vigente) {
     const aviso = zonaAviso();
     ficha(n.nombre, h('div', { class: 'grupo' },
       n.responsable ? h('p', { class: 'chico suave' }, `Responsable: ${n.responsable}. Te compartió su gestión.`) : null,
-      perfil(leerPerfil(n.lista || n.deseos), true,
+      perfil(leerPerfil(n.lista || n.deseos), !n.pareja,
         (datos) => pedir('guardarPerfil', { ...acceso, persona: n.persona, datos }), () => pedir('dejarDeCompartir', { ...acceso, persona: n.persona })),
       (n.compartible || []).map((c) => llave(`Compartir su gestión con ${c.nombre}`, c.activo, async (activo, b) => {
         try { await pedir('compartirGestion', { ...acceso, persona: n.persona, con: c.persona, activo }); aviso.decir(activo ? `${c.nombre} ya puede ver y cargar los datos de ${n.nombre}.` : `${c.nombre} ya no gestiona a ${n.nombre}.`, 'verde'); }
@@ -1567,7 +1608,7 @@ async function pantallaRegalo(id, persona, vigente) {
       if (quien === yo) { olvidar(id, persona); ir('#/'); } else navegar();
     }, (error) => ventana('No se pudo eliminar', h('p', {}, error.message)));
   }
-  yo.aCargo.forEach((n, i) => { if (!n.responsable) fichas[i].panel.append(enlace(`Eliminar los datos de ${n.nombre}`, () => eliminarDatos(n, 'los datos de ' + n.nombre))); });
+  yo.aCargo.forEach((n, i) => { if (!n.responsable && !n.pareja) fichas[i].panel.append(enlace(`Eliminar los datos de ${n.nombre}`, () => eliminarDatos(n, 'los datos de ' + n.nombre))); });
   if (fichas.length) elegir(fichas[0]);
   const deOtro = (yo.deOtro || []).length ? h('p', { class: 'chico suave' },
     yo.deOtro.map((x) => `${x.nombre} está a cargo de ${x.responsable}`).join('. ') + '. Te pueden compartir su gestión desde su Mi regalo.') : null;
