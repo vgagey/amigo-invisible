@@ -281,9 +281,11 @@ function pantallaIngreso() {
     h('div', { class: 'bienvenida entra' }, imagen('flor', 'img/flor.svg'), h('b', {}, MARCA.nombre), h('p', { class: 'suave' }, MARCA.lema)),
     h('div', { class: 'ficha vidrio entra e2' },
       h('h1', {}, 'Hola, qué bueno verte'),
+      sesiones.length ? h('a', { class: 'boton', href: '#/portal', style: 'align-self: flex-start' }, 'Ver mis sorteos') : null,
+      sesiones.length ? h('p', { class: 'suave chico' }, 'Ya entraste en este dispositivo. Para entrar con otro mail, completá abajo.') : null,
       zona,
       h('div', { class: 'raya' }, h('span', { class: 'suave' }, '¿Organizás vos?'), h('a', { class: 'enlace', href: '#/crear' }, 'Crear un sorteo')),
-      sesiones.length ? h('a', { class: 'enlace', href: '#/portal', style: 'align-self: flex-start' }, 'Ver mis sorteos') : null)),
+      null)),
     pie());
 }
 
@@ -330,15 +332,17 @@ function pantallaPortal() {
       itemMenu('inicio', 'Inicio', { href: '#/portal', 'aria-current': 'page' }),
       itemMenu('especiales', 'Navidad', { href: '#/navidad' })),
     h('div', {},
-      h('div', {}, h('h1', {}, 'Navidad'), h('p', { class: 'suave', style: 'margin-top: 4px' }, 'Con tu familia, tus amigos o tus compañeros.')),
+      // Con eventos en este dispositivo, primero van ellos: es a donde se quiere entrar.
+      sesiones.length ? h('div', { class: 'entra' }, h('h1', {}, 'Mis eventos'), h('div', { style: 'margin-top: 12px' }, lista)) : null,
+      sesiones.length ? null : h('div', {}, h('h1', {}, 'Navidad'), h('p', { class: 'suave', style: 'margin-top: 4px' }, 'Con tu familia, tus amigos o tus compañeros.')),
       h('a', { class: 'destacada entra e2', href: '#/navidad' },
         h('div', {}, h('h2', {}, 'Navidad'), h('p', {}, NAVIDAD.titulo), h('span', { class: 'blanco' }, 'Entrar')),
         imagen('flor', 'img/flor.svg'),
         NAVIDAD.decoracion ? [imagen('estrella', NAVIDAD.estrella, 'width:18px;right:212px;top:30px'), imagen('estrella', NAVIDAD.estrella, 'width:13px;right:44px;top:34px;animation-delay:.9s'), imagen('estrella', NAVIDAD.estrella, 'width:16px;right:30px;bottom:44px;animation-delay:1.7s')] : null),
       h('div', { class: 'partes entra e3' },
-        h('div', {}, h('h3', {}, 'Mis eventos'),
+        h('div', {}, h('h3', {}, sesiones.length ? 'Este dispositivo' : 'Mis eventos'),
           sesiones.length
-            ? [lista, enlace('Salir de este dispositivo', () => {
+            ? [enlace('Salir de este dispositivo', () => {
               if (!confirm('¿Salir de todos los eventos en este dispositivo? Para volver, pedí tu acceso con tu mail.')) return;
               sesiones = [];
               guardarSesiones();
@@ -365,7 +369,7 @@ function pantallaNavidad() {
       h('div', { class: 'entra' },
         h('h1', {}, NAVIDAD.titulo),
         h('p', {}, NAVIDAD.frase),
-        h('div', { class: 'acciones' }, h('a', { class: 'boton', href: '#/crear' }, 'Crear sorteo'), h('a', { class: 'segundo', href: '#/' }, 'Ya tengo uno'))),
+        h('div', { class: 'acciones' }, h('a', { class: 'boton', href: '#/crear' }, 'Crear sorteo'), h('a', { class: 'segundo', href: sesiones.length ? '#/portal' : '#/' }, 'Ya tengo uno'))),
       NAVIDAD.decoracion ? h('div', { class: 'regalos entra e2' },
         imagen('flota', NAVIDAD.regaloAzul), imagen('flota', NAVIDAD.regalo),
         estrella('width:26px;right:18%;top:6%'), estrella('width:16px;right:2%;top:30%;animation-delay:.8s'), estrella('width:18px;left:-2%;bottom:14%;animation-delay:1.6s')) : null));
