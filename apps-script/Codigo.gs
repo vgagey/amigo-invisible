@@ -84,6 +84,7 @@ var ACCIONES_ = {
   acceder: acceder_,
   misEventos: misEventos_,
   existen: existen_,
+  sinLeer: sinLeer_,
   entrarConClave: entrarConClave_,
   reclamar: reclamar_,
   claveConLink: claveConLink_,
@@ -119,6 +120,9 @@ var ACCIONES_ = {
   yo: yo_,
   descubrir: descubrir_,
   nucleo: nucleo_,
+  mensajes: mensajes_,
+  hilo: hilo_,
+  escribir: escribir_,
   guardarClave: guardarClave_,
   guardarDeseos: guardarDeseos_,
   guardarPerfil: guardarPerfil_,
@@ -1153,6 +1157,135 @@ function nucleo_(pedido) {
       })
     };
   });
+}
+
+/* ---------- Mensajes anónimos ----------
+ * Cada asignación (también los regalos especiales) tiene una conversación entre quien regala y quien recibe.
+ * Quien recibe nunca recibe el nombre ni el id de quien regala: solo una clave opaca, que depende de un
+ * secreto del evento. Los menores escriben y leen a través de los adultos que los gestionan. */
+var MAX_MENSAJE = 500;
+var MENSAJES_POR_HORA = 30;
+
+function exigirMensajes_(s) {
+  if (!enSupabase_()) throw aviso_('Los mensajes todavía no están disponibles.');
+  if (s.estado !== 'sorteado') throw aviso_('Todavía no se hizo el sorteo.');
+}
+
+function claveHilo_(s, de, a) {
+  return huella_('hilo:' + s.admin + ':' + de + ':' + a).slice(0, 24);
+}
+
+/** Las conversaciones de una persona y de los menores que gestiona. */
+function hilosDe_(s, yo) {
+  var parejas = mostrar_(s.parejas);
+  var lados = [yo].concat(s.personas.filter(function (x) { return gestiona_(x, yo); }));
+  var hilos = [];
+  lados.forEach(function (p) {
+    regalosDe_(s, parejas, p.id).forEach(function (x) { hilos.push({ de: p.id, a: x.a, lado: 'regala', especial: x.especial, por: p }); });
+  });
+  s.personas.forEach(function (g) {
+    regalosDe_(s, parejas, g.id).forEach(function (x) {
+      lados.forEach(function (p) { if (x.a === p.id) hilos.push({ de: g.id, a: p.id, lado: 'recibe', especial: x.especial, por: p }); });
+    });
+  });
+  return hilos;
+}
+
+function sinLeerDe_(s) {
+  return llamar_('select yori.mensajes_sin_leer(?)::text', [s.id]).map(function (x) { return JSON.parse(x); });
+}
+
+function contarHilo_(sin, h) {
+  return sin.filter(function (m) { return m.de === h.de && m.a === h.a && m.autor !== h.lado; })
+    .reduce(function (total, m) { return total + Number(m.n); }, 0);
+}
+
+function verHilo_(s, yo, h, sin) {
+  return {
+    clave: claveHilo_(s, h.de, h.a),
+    lado: h.lado,
+    titulo: h.lado === 'regala' ? buscarPersona_(s, h.a).nombre : h.especial ? 'Tu regalo especial' : 'Tu Amigo Invisible',
+    para: h.por.id === yo.id ? '' : h.por.nombre,
+    especial: h.especial,
+    sinLeer: contarHilo_(sin, h)
+  };
+}
+
+function hiloPedido_(s, yo, clave) {
+  var h = hilosDe_(s, yo).filter(function (x) { return claveHilo_(s, x.de, x.a) === clave; })[0];
+  if (!h) throw aviso_('Esta conversación ya no está disponible.');
+  return h;
+}
+
+function mensajes_(pedido) {
+  var s = abrir_(pedido.id);
+  var yo = personaConToken_(s, pedido.token);
+  exigirMensajes_(s);
+  var sin = sinLeerDe_(s);
+  return { hilos: hilosDe_(s, yo).map(function (h) { return verHilo_(s, yo, h, sin); }) };
+}
+
+/** Abre una conversación y marca como leído lo que escribió la otra parte. */
+function hilo_(pedido) {
+  var s = abrir_(pedido.id);
+  var yo = personaConToken_(s, pedido.token);
+  exigirMensajes_(s);
+  var h = hiloPedido_(s, yo, pedido.clave);
+  var lista = llamar_('select yori.mensajes_hilo(?, ?, ?, ?)::text', [s.id, h.de, h.a, h.lado]).map(function (x) { return JSON.parse(x); });
+  return { mensajes: lista.map(function (m) { return { mio: m.autor === h.lado, texto: m.texto, fecha: m.fecha }; }) };
+}
+
+function escribir_(pedido) {
+  var s = abrir_(pedido.id);
+  var yo = personaConToken_(s, pedido.token);
+  exigirMensajes_(s);
+  if (hoy_() > s.evento.fecha) throw aviso_('El evento ya pasó.');
+  var texto = validarTexto_(pedido.texto, MAX_MENSAJE);
+  if (!texto) throw aviso_('Escribí un mensaje.');
+  var h = hiloPedido_(s, yo, pedido.clave);
+  contarEnvio_('mensajes:' + s.id + ':' + yo.id, MENSAJES_POR_HORA, 3600, 'Mandaste muchos mensajes seguidos. Probá en un rato.');
+  var previos = Number(llamar_('select yori.mensaje_agregar(?, ?, ?, ?, ?)::text', [s.id, h.de, h.a, h.lado, texto])[0]);
+  // Un solo aviso mientras haya mensajes sin leer: si llegan varios seguidos, no se manda otro mail.
+  if (!previos) avisarMensaje_(s, h);
+  return hilo_(pedido);
+}
+
+/** Aviso por mail a quien lee (o a los adultos que gestionan al menor). Nunca dice quién escribió. */
+function avisarMensaje_(s, h) {
+  var lector = buscarPersona_(s, h.lado === 'regala' ? h.a : h.de);
+  var para = (lector.mail || lector.correo) ? [lector] : s.personas.filter(function (x) { return gestiona_(lector, x) && (x.mail || x.correo); });
+  para.forEach(function (d) {
+    try {
+      if (MailApp.getRemainingDailyQuota() < 1) return;
+      var deQuien = h.lado === 'regala' ? (h.especial ? 'quien te hace el regalo especial' : 'tu Amigo Invisible') : 'la persona a la que le regalás';
+      enviarMail_({
+        para: d.mail || d.correo,
+        asunto: 'Tenés un mensaje nuevo en yori',
+        titulo: 'Hola, ' + d.nombre,
+        texto: (d.id === lector.id ? 'Te escribió ' : 'Hay un mensaje para ' + lector.nombre + ' de ') + deQuien + ' en ' + s.evento.nombre + '.',
+        boton: 'Ver mensaje',
+        url: URL_APP + '#/m/' + s.id + '/' + d.id + '/mensajes'
+      });
+    } catch (error) {
+      console.error('aviso de mensaje: ' + error.message);
+    }
+  });
+}
+
+/** Para "Mis eventos": cuántos mensajes sin leer tiene cada acceso guardado en el dispositivo. */
+function sinLeer_(pedido) {
+  var cuentas = {};
+  if (!enSupabase_()) return { cuentas: cuentas };
+  (Array.isArray(pedido.sesiones) ? pedido.sesiones.slice(0, 10) : []).forEach(function (x) {
+    try {
+      var s = abrir_(String(x.id || ''));
+      var yo = personaConToken_(s, String(x.token || ''));
+      if (s.estado !== 'sorteado') return;
+      var sin = sinLeerDe_(s);
+      cuentas[s.id + ':' + yo.id] = hilosDe_(s, yo).reduce(function (total, h) { return total + contarHilo_(sin, h); }, 0);
+    } catch (error) { /* acceso vencido u otro evento: se ignora */ }
+  });
+  return { cuentas: cuentas };
 }
 
 /* ---------- Contraseña opcional ----------

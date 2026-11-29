@@ -1356,6 +1356,43 @@ test('supabase: eliminar mis datos y eliminar evento', conBase, () => {
   assert.equal(s.ad('admin').sinAcceso, true);
 });
 
+test('supabase: mensajes anónimos, sin leer y un solo aviso por mail', conBase, () => {
+  const g = cargar('https://app/');
+  const { s, id } = cuatroFamilias(g);
+  escribirFila(g, s.id, (x) => { x.ingreso = 'clave'; });
+  assert.ok(s.ad('sortear').ok);
+  const entra = (n) => ({ id: s.id, token: g.pedir({ accion: 'reclamar', id: s.id, persona: id(n), clave: 'navidad2026', mail: n.toLowerCase() + '@x.com' }).datos.token });
+  const a1 = entra('A1');
+  const hilos = (acc) => g.pedir({ accion: 'mensajes', ...acc }).datos.hilos;
+  const mio = hilos(a1).find((x) => x.lado === 'regala' && !x.para && /^[A-D]\d$/.test(x.titulo));
+  assert.ok(mio, 'tiene a quién escribirle');
+  const otra = entra(mio.titulo);
+  g.correos.length = 0;
+  const escribir = (acc, clave, texto) => g.pedir({ accion: 'escribir', ...acc, clave, texto });
+  assert.ok(escribir(a1, mio.clave, '¿Qué talle usás?').ok);
+  assert.ok(escribir(a1, mio.clave, '¿Y de calzado?').ok);
+  assert.equal(g.correos.length, 1, 'varios seguidos: un solo aviso');
+  assert.equal(g.correos[0].to, mio.titulo.toLowerCase() + '@x.com');
+  assert.ok(!/A1/.test(g.correos[0].body + g.correos[0].htmlBody), 'el aviso no dice quién escribió');
+  const recibe = hilos(otra).find((x) => x.lado === 'recibe' && !x.especial);
+  assert.equal(recibe.sinLeer, 2);
+  assert.equal(recibe.titulo, 'Tu Amigo Invisible');
+  assert.ok(!JSON.stringify(hilos(otra)).includes(id('A1')) && !JSON.stringify(hilos(otra)).includes('"A1"'), 'no se filtra quién regala');
+  assert.equal(g.pedir({ accion: 'sinLeer', sesiones: [otra] }).datos.cuentas[s.id + ':' + id(mio.titulo)], 2);
+  const leidos = g.pedir({ accion: 'hilo', ...otra, clave: recibe.clave }).datos.mensajes;
+  assert.deepEqual(leidos.map((m) => [m.mio, m.texto]), [[false, '¿Qué talle usás?'], [false, '¿Y de calzado?']]);
+  assert.ok(!JSON.stringify(leidos).includes('A1'));
+  assert.equal(hilos(otra).find((x) => x.clave === recibe.clave).sinLeer, 0, 'al abrir queda leído');
+  assert.ok(escribir(otra, recibe.clave, 'M y 38').ok);
+  assert.equal(g.correos.length, 2, 'la respuesta avisa a quien regala');
+  assert.ok(escribir(a1, mio.clave, '¡Gracias!').ok);
+  assert.equal(g.correos.length, 3, 'ya había leído: nuevo aviso');
+  assert.deepEqual(g.pedir({ accion: 'hilo', ...a1, clave: mio.clave }).datos.mensajes.map((m) => m.mio), [true, true, false, true]);
+  const tercero = entra(['A1', 'A2', mio.titulo].includes('B1') ? 'C1' : 'B1');
+  assert.match(g.pedir({ accion: 'hilo', ...tercero, clave: mio.clave }).error, /no está disponible/, 'nadie más abre la conversación');
+  assert.match(escribir(a1, mio.clave, 'x'.repeat(501)).error, /demasiado largo/);
+});
+
 test('supabase: un sorteo que solo está en la planilla se copia solo al abrirlo', conBase, () => {
   const g = cargar('https://app/');
   const props = g.contexto.PropertiesService.getScriptProperties();

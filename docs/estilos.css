@@ -264,3 +264,11 @@ button.especial:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgb
   .arcos { grid-row: auto; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+
+/* Mensajes anónimos */
+.contador { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--azul); color: #fff; font-size: 11px; line-height: 18px; text-align: center; vertical-align: middle; }
+.contador[hidden] { display: none; }
+.charla { display: flex; flex-direction: column; gap: 12px; }
+.burbuja { align-self: flex-start; max-width: 85%; padding: 10px 14px; border-radius: 14px; background: var(--superficie); }
+.burbuja.mia { align-self: flex-end; background: #eaf2ff; }
+.burbuja .texto { white-space: pre-line; overflow-wrap: anywhere; }

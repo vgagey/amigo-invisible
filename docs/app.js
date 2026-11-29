@@ -237,7 +237,7 @@ async function navegar() {
     else if (ruta === 'g') await pantallaGrupo(id, extra, vigente);
     else if (ruta === 's') await abrirLink(id, extra, vigente);
     else if (ruta === 'c') await pantallaLinkPersonal(id, extra, otro, vigente);
-    else if (ruta === 'm') await pantallaRegalo(id, extra, vigente);
+    else if (ruta === 'm') await pantallaRegalo(id, extra, vigente, otro);
     else if (ruta === 'f') await pantallaFamilia(id, extra, vigente);
     else if (ruta === 'e') await abrirMisEventos(id, vigente);
     else if (ruta === 'navidad') pantallaNavidad();
@@ -310,7 +310,7 @@ function listaDeEventos() {
     return h('div', { class: 'fila', 'data-evento': id },
       h('span', { style: 'flex: none' }, s0.encuentro || 'Amigo Invisible'),
       h('span', { class: 'suave', style: 'flex-wrap: wrap; justify-content: flex-end; padding: 8px 0' },
-        suyas.map((s) => h('a', { class: 'enlace', href: s.admin ? `#/a/${s.id}/${s.token}` : s.familia ? `#/f/${s.id}/${s.token}` : `#/m/${s.id}/${s.persona}` },
+        suyas.map((s) => h('a', { class: 'enlace', 'data-acceso': s.admin || s.familia ? null : `${s.id}:${s.persona}`, href: s.admin ? `#/a/${s.id}/${s.token}` : s.familia ? `#/f/${s.id}/${s.token}` : `#/m/${s.id}/${s.persona}` },
           s.admin ? 'Organizás' : s.familia ? 'Familia' : s.nombre)),
         s0.fecha ? h('span', { class: 'num' }, fechaCorta(s0.fecha)) : null));
   }));
@@ -321,6 +321,13 @@ function listaDeEventos() {
     sesiones = sesiones.filter((s) => !fuera.includes(s.id));
     guardarSesiones();
     fuera.forEach((x) => zona.querySelector(`[data-evento="${x}"]`)?.remove());
+  }, () => {});
+  // Mensajes sin leer de cada acceso de este dispositivo.
+  const propias = sesiones.filter((s) => !s.admin && !s.familia).map(({ id, token }) => ({ id, token }));
+  if (propias.length) pedir('sinLeer', { sesiones: propias }).then(({ cuentas }) => {
+    for (const [clave, n] of Object.entries(cuentas)) {
+      if (n) zona.querySelector(`[data-acceso="${clave}"]`)?.append(h('span', { class: 'contador num', title: 'Mensajes sin leer' }, String(n)));
+    }
   }, () => {});
   return zona;
 }
@@ -1435,7 +1442,7 @@ function verPistas(pistas, adulto) {
         .map(([k, t]) => x[k] ? [h('dt', {}, t), h('dd', {}, x[k])] : [])))));
 }
 
-async function pantallaRegalo(id, persona, vigente) {
+async function pantallaRegalo(id, persona, vigente, abrirEn) {
   const sesion = sesiones.find((s) => s.id === id && s.persona === persona && !s.admin && !s.familia);
   if (!sesion) return ir(`#/g/${id}/elegir`);
   cargando();
@@ -1690,20 +1697,76 @@ async function pantallaRegalo(id, persona, vigente) {
     yo.miFamilia.length ? h('p', { class: 'suave' }, yo.miFamilia.join(', ')) : null,
     nucleo.zona));
 
-  const secciones = [['A quién le regalo', regalo], ['Mis preferencias', preferencias], familia ? ['Mi familia', familia, nucleo.cargar] : null].filter(Boolean);
+  const charla = yo.sorteado ? vistaMensajes() : null;
+  const mensajes = !charla ? null : h('main', { hidden: true }, h('div', { class: 'columna' }, h('h2', {}, 'Mensajes'), charla.zona));
+  const secciones = [['A quién le regalo', regalo], ['Mis preferencias', preferencias], familia ? ['Mi familia', familia, nucleo.cargar] : null,
+    charla ? [h('span', {}, 'Mensajes', charla.contador), mensajes, charla.cargar] : null].filter(Boolean);
   const vistas = h('div', { class: 'acciones vistas', role: 'tablist', 'aria-label': 'Secciones' });
-  let cargada = false;
+  const cargadas = new Set();
   for (const [rotulo, vista, alAbrir] of secciones) {
     vistas.append(h('button', { type: 'button', class: 'enlace', role: 'tab', 'aria-selected': String(vista === regalo), onclick: (ev) => {
       for (const [, v] of secciones) v.hidden = v !== vista;
       for (const b of vistas.children) b.setAttribute('aria-selected', String(b === ev.currentTarget));
-      if (alAbrir && !cargada) { cargada = true; alAbrir(); }
+      if (alAbrir && !cargadas.has(vista)) { cargadas.add(vista); alAbrir(); }
     } }, rotulo));
   }
   const saludo = h('div', { class: 'vistas columna' },
     h('h1', {}, 'Hola, ' + yo.nombre),
     yo.reinicio ? h('p', { class: 'ambar chico' }, `Tu acceso se reinició el ${fechaCorta(yo.reinicio)} a las ${yo.reinicio.slice(11)}. Si no lo pediste, consultale a quien organiza.`) : null,
     yo.mailPropuesto ? avisoMail() : null);
+
+  /** Mensajes anónimos: con quien le regalo (sabe que es su Amigo Invisible, no quién) y con mi Amigo Invisible. */
+  function vistaMensajes() {
+    const zona = h('div', { class: 'grupo' }, h('p', { class: 'suave' }, 'Cargando…'));
+    const contador = h('span', { class: 'contador num', hidden: true });
+    let hilos = [];
+    const contar = () => {
+      const n = hilos.reduce((t, x) => t + x.sinLeer, 0);
+      contador.textContent = String(n);
+      contador.hidden = !n;
+    };
+    const fila = (x) => h('button', { type: 'button', class: 'fila', onclick: () => abrirHilo(x) },
+      h('span', {}, x.titulo, x.para ? h('span', { class: 'suave' }, (x.lado === 'regala' ? ' · regala ' : ' · para ') + x.para) : null,
+        x.especial && x.lado === 'regala' ? h('span', { class: 'violeta' }, ' · Regalo especial') : null),
+      h('span', { class: 'suave' }, x.sinLeer ? h('span', { class: 'contador num' }, String(x.sinLeer)) : null, icono('seguir')));
+    const grupo = (lado, titulo, nota) => {
+      const xs = hilos.filter((x) => x.lado === lado);
+      return xs.length ? h('div', { class: 'grupo' }, h('h3', {}, titulo), h('p', { class: 'suave chico' }, nota), xs.map(fila)) : null;
+    };
+    const lista = () => zona.replaceChildren(
+      grupo('regala', 'Con quien le regalás', 'Preguntale talles, gustos o lo que necesites. No sabe que sos vos.'),
+      grupo('recibe', 'Tu Amigo Invisible', 'Te escribe sin decir quién es. Respondé acá.'),
+      hilos.length ? null : h('p', { class: 'suave' }, 'Todavía no hay conversaciones.'));
+    const cargar = () => pedir('mensajes', acceso).then((r) => { hilos = r.hilos; contar(); lista(); },
+      (error) => zona.replaceChildren(h('p', { class: 'rojo' }, error.message)));
+
+    function abrirHilo(x) {
+      const aviso = zonaAviso();
+      const charla = h('div', { class: 'charla' }, h('p', { class: 'suave' }, 'Cargando…'));
+      const otro = x.lado === 'regala' ? x.titulo : x.especial ? 'Regalo especial' : 'Amigo Invisible';
+      const pintar = (mensajes) => {
+        charla.replaceChildren(...(mensajes.length ? mensajes.map((m) => h('div', { class: 'burbuja' + (m.mio ? ' mia' : '') },
+          h('p', { class: 'chico suave' }, m.mio ? 'Vos' : otro, ' · ', h('span', { class: 'num' }, `${fechaCorta(m.fecha)} ${m.fecha.slice(11)}`)),
+          h('p', { class: 'texto' }, m.texto))) : [h('p', { class: 'suave' }, x.lado === 'regala' ? 'Escribile el primer mensaje.' : 'Todavía no hay mensajes.')]));
+        x.sinLeer = 0;
+        contar();
+      };
+      const texto = h('textarea', { name: 'texto', maxlength: 500, 'aria-label': 'Mensaje', placeholder: x.lado === 'regala' ? '¿Qué talle de remera usás?' : 'Escribí tu respuesta' });
+      zona.replaceChildren(
+        Object.assign(enlace('← Volver', () => { lista(); }), { style: 'align-self: flex-start' }),
+        h('h3', {}, x.lado === 'regala' ? 'Con ' + x.titulo : x.titulo, x.para ? h('span', { class: 'suave' }, (x.lado === 'regala' ? ' · regala ' : ' · para ') + x.para) : null),
+        h('p', { class: 'suave chico' }, x.lado === 'regala' ? 'Tu nombre no aparece en ningún mensaje ni aviso.' : 'Quien te escribe no se identifica. Vos tampoco necesitás decir nada más que tu respuesta.'),
+        charla,
+        editable ? formulario(aviso, async (d) => {
+          const r = await pedir('escribir', { ...acceso, clave: x.clave, texto: d.texto });
+          texto.value = '';
+          pintar(r.mensajes);
+        }, texto, aviso, enviar('Enviar')) : h('p', { class: 'suave chico' }, 'El evento ya pasó.'));
+      pedir('hilo', { ...acceso, clave: x.clave }).then((r) => pintar(r.mensajes), (error) => charla.replaceChildren(h('p', { class: 'rojo' }, error.message)));
+    }
+    cargar();
+    return { zona, contador, cargar };
+  }
 
   /** Contraseña opcional para volver a entrar con mail y contraseña desde el link del grupo. */
   function ventanaClave() {
@@ -1729,7 +1792,9 @@ async function pantallaRegalo(id, persona, vigente) {
         enlace(yo.conClave ? 'Cambiar contraseña' : 'Crear contraseña', ventanaClave),
         enlace('Eliminar mis datos', () => eliminarDatos(yo, 'tus datos')),
         enlace('Salir', () => { olvidar(id, persona); ir('#/'); }))),
-    saludo, vistas, regalo, preferencias, familia));
+    saludo, vistas, regalo, preferencias, familia, mensajes));
+  // Desde el aviso por mail: abre directo la pestaña de mensajes.
+  if (abrirEn === 'mensajes' && mensajes) [...vistas.children].at(-1).click();
 }
 
 /* ---------- Link familiar ---------- */
