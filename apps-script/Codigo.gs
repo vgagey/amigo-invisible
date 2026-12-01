@@ -164,7 +164,7 @@ function crear_(pedido) {
     };
     enviarMail_({
       para: mail,
-      asunto: 'Tu Sorteo Navideño en yori',
+      asunto: 'Tu sorteo ' + evento.nombre + ' en yori',
       titulo: 'Hola, ' + nombre,
       texto: 'Con este link administrás tu sorteo. Es privado: no lo reenvíes. Si no creaste ningún sorteo, ignorá este mail.',
       boton: 'Administrar mi sorteo',
@@ -328,16 +328,20 @@ function quitarEspecial_(s, pedido) {
 
 function guardarEvento_(s, pedido) {
   exigirAbierto_(s);
-  s.evento = leerEvento_(pedido);
+  s.evento = leerEvento_(pedido, s.evento.ocasion);
 }
 
-function leerEvento_(pedido) {
+var OCASIONES_ = { navidad: 'Navidad en familia', amigo: 'Amigo Invisible', oficina: 'Regalos en la oficina' };
+
+function leerEvento_(pedido, ocasionActual) {
+  var ocasion = OCASIONES_[pedido.ocasion] ? pedido.ocasion : ocasionActual || 'navidad';
   return {
-    nombre: validarTexto_(pedido.encuentro, 60) || 'Navidad en familia',
+    nombre: validarTexto_(pedido.encuentro, 60) || OCASIONES_[ocasion],
     fecha: validarFecha_(pedido.fecha),
     presupuesto: validarPresupuesto_(pedido.presupuesto),
     mensaje: validarTexto_(pedido.mensaje, 500),
-    modalidad: pedido.modalidad === 'B' ? 'B' : 'A'
+    modalidad: pedido.modalidad === 'B' ? 'B' : 'A',
+    ocasion: ocasion
   };
 }
 
@@ -836,7 +840,7 @@ function grupo_(pedido) {
   var s = abrir_(pedido.id);
   return {
     organizador: s.organizador.nombre,
-    encuentro: s.evento.nombre,
+    encuentro: s.evento.nombre, ocasion: s.evento.ocasion || 'navidad',
     ingreso: s.ingreso === 'clave' ? 'clave' : 'mail',
     personas: s.personas.filter(function (p) { return !p.responsable || p.correo; }).map(function (p) {
       return { id: p.id, nombre: p.nombre, validada: !!p.validada, conMail: !!p.correo, conClave: !!p.clave };
@@ -977,7 +981,7 @@ function misEventos_(pedido) {
     var lista = [];
     (enSupabase_() ? delMail_(mail) : todos_()).forEach(function (s) {
       var antes = lista.length;
-      var datos = { id: s.id, encuentro: s.evento.nombre, fecha: s.evento.fecha };
+      var datos = { id: s.id, encuentro: s.evento.nombre, ocasion: s.evento.ocasion || 'navidad', fecha: s.evento.fecha };
       if (s.organizador.mail === mail) {
         var token = nuevoToken_();
         s.admins = (s.admins || []).concat(huella_(token)).slice(-5);
@@ -1124,7 +1128,7 @@ function familia_(pedido) {
       guardar_(s);
     }
     return {
-      encuentro: s.evento.nombre, fecha: s.evento.fecha, organizador: s.organizador.nombre, sorteado: sorteado,
+      encuentro: s.evento.nombre, ocasion: s.evento.ocasion || 'navidad', fecha: s.evento.fecha, organizador: s.organizador.nombre, sorteado: sorteado,
       miembros: miembros.map(function (p) { return { nombre: p.nombre, tipo: p.tipo }; }),
       revelado: revelar && regalan.length > 0,
       regalos: !revelar ? [] : regalan.map(function (p) {
@@ -1177,10 +1181,10 @@ function claveHilo_(s, de, a) {
   return huella_('hilo:' + s.admin + ':' + de + ':' + a).slice(0, 24);
 }
 
-/** Las conversaciones de una persona y de los menores que gestiona. */
+/** Las conversaciones de una persona, de los menores que gestiona y, en sorteos familiares, de su pareja. */
 function hilosDe_(s, yo) {
   var parejas = mostrar_(s.parejas);
-  var lados = [yo].concat(s.personas.filter(function (x) { return gestiona_(x, yo); }));
+  var lados = aCargoDe_(s, yo);
   var hilos = [];
   lados.forEach(function (p) {
     regalosDe_(s, parejas, p.id).forEach(function (x) { hilos.push({ de: p.id, a: x.a, lado: 'regala', especial: x.especial, por: p }); });
@@ -1445,23 +1449,39 @@ function tgRegalo_(chat, vinculos) {
     var s = v.s;
     if (s.estado !== 'sorteado') return tgDecir_(chat, s.evento.nombre + ': todavía no se hizo el sorteo.');
     var parejas = mostrar_(s.parejas);
-    var lineas = [s.evento.nombre + ' · ' + s.evento.fecha.split('-').reverse().join('/')];
+    var icono = { navidad: '🎄', amigo: '🎁', oficina: '✨' }[s.evento.ocasion] || '🎄';
+    var lineas = [icono + ' ' + s.evento.nombre.toUpperCase(), '📅 ' + fechaLarga_(s.evento.fecha)];
+    var nombre = function (x) { return buscarPersona_(s, x.a).nombre; };
+    var deseos = function (otra) {
+      var pistas = textoPistas_(otra);
+      return pistas || 'Todavía no compartió su lista de deseos.';
+    };
     var vieron = [];
-    aCargoDe_(s, v.yo).forEach(function (p) {
-      var regalos = regalosDe_(s, parejas, p.id);
-      if (!regalos.length) return;
-      vieron.push(p.id);
-      lineas.push('', (p.id === v.yo.id ? 'Le regalás a ' : p.nombre + ' le regala a ') + regalos.map(function (x) {
-        return buscarPersona_(s, x.a).nombre + (x.especial ? ' (regalo especial)' : '');
-      }).join(', ') + '.');
-      regalos.forEach(function (x) {
-        var otra = buscarPersona_(s, x.a);
-        var pistas = textoPistas_(otra);
-        lineas.push(pistas ? '\nDeseos de ' + otra.nombre + ':\n' + pistas : '\n' + otra.nombre + ' todavía no compartió su lista de deseos.');
+    // Lo propio primero.
+    var mios = regalosDe_(s, parejas, v.yo.id);
+    var delSorteo = mios.filter(function (x) { return !x.aparte; });
+    var aparte = mios.filter(function (x) { return x.aparte; });
+    if (mios.length) {
+      vieron.push(v.yo.id);
+      lineas.push('', '🎁 TU AMIGO INVISIBLE', '¡Este año te toca sorprender!');
+      if (delSorteo.length) lineas.push('Le regalás a:', delSorteo.map(nombre).join(' y '));
+      if (aparte.length) lineas.push((delSorteo.length ? 'Y también tenés' : 'Tenés') + ' un regalo especial para ' + aparte.map(nombre).join(' y ') + ' 💜');
+      delSorteo.forEach(function (x) { var o = buscarPersona_(s, x.a); lineas.push('', '💝 Los deseos de ' + o.nombre, deseos(o)); });
+      aparte.forEach(function (x) { var o = buscarPersona_(s, x.a); lineas.push('', '🎁 ' + o.nombre, deseos(o)); });
+    }
+    // Después, la familia que gestiona.
+    var familia = [];
+    aCargoDe_(s, v.yo).slice(1).forEach(function (p) {
+      regalosDe_(s, parejas, p.id).forEach(function (x) {
+        var o = buscarPersona_(s, x.a);
+        familia.push('', p.nombre + ' → ' + o.nombre + (x.especial ? ' (regalo especial)' : ''), deseos(o));
       });
+      if (regalosDe_(s, parejas, p.id).length) vieron.push(p.id);
     });
-    if (vieron.length === 0) lineas.push('', 'En este sorteo no tenés regalos asignados.');
+    if (familia.length) lineas = lineas.concat('', '👨‍👩‍👧‍👦 LOS REGALOS DE TU FAMILIA', familia);
+    if (!vieron.length) lineas.push('', 'En este sorteo no tenés regalos asignados.');
     else marcarVisto_(s.id, vieron);
+    lineas.push('', '❤️ Lo más lindo no es el regalo, sino la sorpresa de compartirlo.');
     tgDecir_(chat, lineas.join('\n'));
   });
 }
@@ -1478,17 +1498,25 @@ function marcarVisto_(id, ids) {
   });
 }
 
+/** Los datos tal como los cargó la persona, en viñetas. */
 function textoPistas_(p) {
-  var talles = { superior: 'Arriba', inferior: 'Abajo', calzado: 'Calzado', otro: 'Otro' };
+  var talles = { superior: 'arriba', inferior: 'abajo', calzado: 'calzado', otro: 'otro' };
   var textos = [['recibir', 'Le gustaría recibir'], ['preferencias', 'Preferencias'], ['personajes', 'Personajes favoritos'], ['pistas', 'Pistas'], ['evitar', 'Mejor evitar']];
+  var lista = function (xs) { return xs.length > 1 ? xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1] : xs.join(''); };
   return pistasDe_(p).map(function (x) {
     var l = [];
     if (x.hijo) l.push('Para ' + x.hijo + ':');
-    if (x.talles) l.push('Talles: ' + Object.keys(x.talles).map(function (t) { return talles[t] + ' ' + x.talles[t]; }).join(', '));
-    if (x.gustos) l.push('Le gusta: ' + x.gustos.join(', '));
-    textos.forEach(function (t) { if (x[t[0]]) l.push(t[1] + ': ' + x[t[0]]); });
+    if (x.talles) l.push('• Talles: ' + Object.keys(x.talles).map(function (t) { return talles[t] + ' ' + x.talles[t]; }).join(' · '));
+    if (x.gustos) l.push('• Le gusta: ' + lista(x.gustos));
+    textos.forEach(function (t) { if (x[t[0]]) l.push('• ' + t[1] + ': ' + x[t[0]]); });
     return l.join('\n');
   }).join('\n\n');
+}
+
+function fechaLarga_(f) {
+  var meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  var p = String(f).slice(0, 10).split('-');
+  return Number(p[2]) + ' de ' + meses[Number(p[1]) - 1] + ' de ' + p[0];
 }
 
 function tituloHilo_(s, yo, h) {
@@ -1734,13 +1762,13 @@ function entrarConMail_(pedido) {
       if (!suyas.length) return;
       suyas.forEach(function (p) {
         var r = abrirSesion_(s, p);
-        eventos.push({ id: s.id, persona: r.persona, nombre: r.nombre, token: r.token, encuentro: s.evento.nombre, fecha: s.evento.fecha });
+        eventos.push({ id: s.id, persona: r.persona, nombre: r.nombre, token: r.token, encuentro: s.evento.nombre, ocasion: s.evento.ocasion || 'navidad', fecha: s.evento.fecha });
       });
       if (s.organizador.mail === mail) {
         var token = nuevoToken_();
         s.admins = (s.admins || []).concat(huella_(token)).slice(-5);
         guardar_(s);
-        eventos.push({ id: s.id, admin: true, token: token, encuentro: s.evento.nombre, fecha: s.evento.fecha });
+        eventos.push({ id: s.id, admin: true, token: token, encuentro: s.evento.nombre, ocasion: s.evento.ocasion || 'navidad', fecha: s.evento.fecha });
       }
     });
     if (!eventos.length) {
@@ -1792,7 +1820,7 @@ function yo_(pedido) {
     persona: p.id,
     nombre: p.nombre,
     organizador: s.organizador.nombre,
-    evento: { nombre: s.evento.nombre, fecha: s.evento.fecha, presupuesto: s.evento.presupuesto, mensaje: s.evento.mensaje, modalidad: s.evento.modalidad },
+    evento: { nombre: s.evento.nombre, fecha: s.evento.fecha, presupuesto: s.evento.presupuesto, mensaje: s.evento.mensaje, modalidad: s.evento.modalidad, ocasion: s.evento.ocasion || 'navidad' },
     sorteado: s.estado === 'sorteado',
     regala: regala_(s, p),
     vio: p.vio === true,

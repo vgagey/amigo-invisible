@@ -4,6 +4,7 @@ const MARCA = {
   nombre: 'yori',
   lema: 'Inteligencia que conecta momentos',
   firma: 'Powered by GIWA',
+  web: 'https://giwa-ia.com/',
   simbolo: '<img src="img/flor.svg" alt="">'
 };
 

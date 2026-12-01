@@ -50,7 +50,9 @@ const marcaNavidad = () => {
   if (NAVIDAD.decoracion) el.append(imagen('estrella', NAVIDAD.estrella), imagen('estrella', NAVIDAD.estrella));
   return el;
 };
-const pie = () => h('footer', { class: 'pie' }, MARCA.firma);
+const firma = () => h('a', { class: 'firma-giwa', href: MARCA.web, target: '_blank', rel: 'noopener' }, MARCA.firma);
+const pie = () => h('footer', { class: 'pie' }, firma());
+const ilustracion = (ocasion, clase) => imagen(clase || 'ilustra', ocasionDe(ocasion).dibujo);
 const copos = () => NAVIDAD.decoracion
   ? [[22, 8, 0, 14], [14, 24, 4, 18], [26, 41, 9, 16], [16, 58, 2, 20], [24, 76, 12, 14], [15, 91, 7, 17]]
     .map(([ancho, x, antes, dura]) => imagen('copo', NAVIDAD.copo, `width:${ancho}px;left:${x}%;animation-delay:-${antes}s;animation-duration:${dura}s`))
@@ -79,7 +81,7 @@ function mostrarNavidad(titulo, bajada, ...hijos) {
 /** Menú lateral y contenido. */
 function conMenu(clase, menu, ...hijos) {
   montar(h('div', { class: 'marco vidrio entra' },
-    h('aside', { class: 'lado ' + clase }, marca(), menu, h('p', { class: 'firma' }, MARCA.firma)),
+    h('aside', { class: 'lado ' + clase }, marca(), menu, h('p', { class: 'firma' }, firma())),
     h('main', { class: 'cont' }, hijos)));
 }
 const itemMenu = (nombre, texto, atributos) =>
@@ -240,8 +242,8 @@ async function navegar() {
     else if (ruta === 'm') await pantallaRegalo(id, extra, vigente, otro);
     else if (ruta === 'f') await pantallaFamilia(id, extra, vigente);
     else if (ruta === 'e') await abrirMisEventos(id, vigente);
-    else if (ruta === 'navidad') pantallaNavidad();
-    else if (ruta === 'crear') pantallaCrear();
+    else if (ruta === 'navidad') pantallaPortal('navidad');
+    else if (ruta === 'crear') pantallaCrear(id);
     else if (ruta === 'portal' || (!ruta && location.hash !== '#/' && sesiones.length)) pantallaPortal();
     else pantallaIngreso();
   } catch (error) {
@@ -289,8 +291,6 @@ function pantallaIngreso() {
     pie());
 }
 
-const PROXIMAS = [['torta', 'Cumpleaños'], ['personas', 'Familia'], ['copa', 'Amigos'], ['valija', 'Compañeros']];
-
 /** Link "Ver mis eventos" del mail: deja abiertos en este dispositivo todos los eventos de ese mail. */
 async function abrirMisEventos(token, vigente) {
   cargando();
@@ -301,19 +301,22 @@ async function abrirMisEventos(token, vigente) {
   pantallaPortal();
 }
 
-/** Una fila por evento, con cada forma de entrar (organizar, participar, familia). */
-function listaDeEventos() {
-  const ids = [...new Set(sesiones.map((s) => s.id))];
-  const zona = h('div', {}, ids.map((id) => {
-    // Primero lo propio (Mi regalo), al final Organizar: son dos cosas distintas, cada una con su botón.
+/** Una tarjeta por evento: nombre, fecha y acceso directo. Mi regalo primero; Organizar, secundario. */
+function listaDeEventos(filtro) {
+  const delFiltro = (s) => !filtro || (s.ocasion || 'navidad') === filtro;
+  const ids = [...new Set(sesiones.filter(delFiltro).map((s) => s.id))];
+  const zona = h('div', { class: 'eventos' }, ids.map((id, i) => {
     const suyas = sesiones.filter((s) => s.id === id).sort((a, b) => !!a.admin - !!b.admin);
     const s0 = suyas[0];
     const propias = suyas.filter((s) => !s.admin && !s.familia).length;
-    return h('div', { class: 'grupo', 'data-evento': id, style: 'padding: 12px 0' },
-      h('h3', {}, s0.encuentro || 'Amigo Invisible', s0.fecha ? h('span', { class: 'suave num' }, ' · ' + fechaCorta(s0.fecha)) : null),
-      h('div', { class: 'acciones', style: 'gap: 10px' },
-        suyas.map((s) => h('a', { class: s.admin ? 'segundo' : 'boton', 'data-acceso': s.admin || s.familia ? null : `${s.id}:${s.persona}`, href: s.admin ? `#/a/${s.id}/${s.token}` : s.familia ? `#/f/${s.id}/${s.token}` : `#/m/${s.id}/${s.persona}` },
-          s.admin ? 'Organizar' : s.familia ? 'Familia' : propias > 1 ? 'Mi regalo · ' + s.nombre : 'Mi regalo'))));
+    return h('div', { class: 'evento tarjeta entra', style: `animation-delay:${i * 0.06}s`, 'data-evento': id },
+      ilustracion(s0.ocasion),
+      h('div', { class: 'evento-datos' },
+        h('h3', {}, s0.encuentro || 'Amigo Invisible'),
+        s0.fecha ? h('p', { class: 'suave chico' }, fechaCorta(s0.fecha)) : null,
+        h('div', { class: 'acciones', style: 'gap: 8px; margin-top: 10px' },
+          suyas.map((s) => h('a', { class: s.admin ? 'segundo' : 'boton', 'data-acceso': s.admin || s.familia ? null : `${s.id}:${s.persona}`, href: s.admin ? `#/a/${s.id}/${s.token}` : s.familia ? `#/f/${s.id}/${s.token}` : `#/m/${s.id}/${s.persona}` },
+            s.admin ? 'Organizar' : s.familia ? 'Familia' : propias > 1 ? 'Mi regalo · ' + s.nombre : 'Mi regalo')))));
   }));
   // Los eventos que ya no existen salen de la lista de este dispositivo. No borra nada del servidor.
   if (ids.length) pedir('existen', { ids }).then((r) => {
@@ -324,7 +327,7 @@ function listaDeEventos() {
     fuera.forEach((x) => zona.querySelector(`[data-evento="${x}"]`)?.remove());
   }, () => {});
   // Mensajes sin leer de cada acceso de este dispositivo.
-  const propias = sesiones.filter((s) => !s.admin && !s.familia).map(({ id, token }) => ({ id, token }));
+  const propias = sesiones.filter((s) => !s.admin && !s.familia && ids.includes(s.id)).map(({ id, token }) => ({ id, token }));
   if (propias.length) pedir('sinLeer', { sesiones: propias }).then(({ cuentas }) => {
     for (const [clave, n] of Object.entries(cuentas)) {
       if (n) zona.querySelector(`[data-acceso="${clave}"]`)?.append(h('span', { class: 'contador num', title: 'Mensajes sin leer' }, String(n)));
@@ -333,35 +336,29 @@ function listaDeEventos() {
   return zona;
 }
 
-function pantallaPortal() {
-  const lista = listaDeEventos();
+/** Inicio y cada ocasión (filtro): los sorteos primero, sin pantallas intermedias. */
+function pantallaPortal(filtro) {
+  const hay = sesiones.some((s) => !filtro || (s.ocasion || 'navidad') === filtro);
   conMenu('',
     h('nav', { 'aria-label': 'Principal' },
-      itemMenu('inicio', 'Inicio', { href: '#/portal', 'aria-current': 'page' }),
-      itemMenu('especiales', 'Navidad', { href: '#/navidad' })),
+      itemMenu('inicio', 'Inicio', { href: '#/portal', 'aria-current': filtro ? null : 'page' }),
+      itemMenu('especiales', 'Navidad', { href: '#/navidad', 'aria-current': filtro === 'navidad' ? 'page' : null })),
     h('div', {},
-      // Con eventos en este dispositivo, primero van ellos: es a donde se quiere entrar.
-      sesiones.length ? h('div', { class: 'entra' }, h('h1', {}, 'Mis eventos'), h('div', { style: 'margin-top: 12px' }, lista)) : null,
-      sesiones.length ? null : h('div', {}, h('h1', {}, 'Navidad'), h('p', { class: 'suave', style: 'margin-top: 4px' }, 'Con tu familia, tus amigos o tus compañeros.')),
-      h('a', { class: 'destacada entra e2', href: '#/navidad' },
-        h('div', {}, h('h2', {}, 'Navidad'), h('p', {}, NAVIDAD.titulo), h('span', { class: 'blanco' }, 'Entrar')),
-        imagen('flor', 'img/flor.svg'),
-        NAVIDAD.decoracion ? [imagen('estrella', NAVIDAD.estrella, 'width:18px;right:212px;top:30px'), imagen('estrella', NAVIDAD.estrella, 'width:13px;right:44px;top:34px;animation-delay:.9s'), imagen('estrella', NAVIDAD.estrella, 'width:16px;right:30px;bottom:44px;animation-delay:1.7s')] : null),
-      h('div', { class: 'partes entra e3' },
-        h('div', {}, h('h3', {}, sesiones.length ? 'Este dispositivo' : 'Mis eventos'),
-          sesiones.length
-            ? [enlace('Salir de este dispositivo', () => {
-              if (!confirm('¿Salir de todos los eventos en este dispositivo? Para volver, pedí tu acceso con tu mail.')) return;
-              sesiones = [];
-              guardarSesiones();
-              ir('#/');
-            })]
-            : h('a', { class: 'enlace', href: '#/' }, 'Entrar con mi mail')),
-        h('div', {}, h('h3', {}, 'Próximamente'),
-          h('div', { class: 'dos' }, PROXIMAS.map(([dib, texto]) => h('div', { class: 'prox' }, icono(dib), texto)))))));
+      h('div', { class: 'entra' }, h('h1', {}, filtro ? ocasionDe(filtro).nombre : 'Mis eventos'),
+        filtro ? null : h('p', { class: 'suave', style: 'margin-top: 4px' }, NAVIDAD.titulo)),
+      hay ? listaDeEventos(filtro)
+        : h('div', { class: 'tarjeta entra' },
+          h('p', {}, sesiones.length ? 'Todavía no tenés sorteos de esta ocasión.' : 'Para ver tus sorteos, entrá con tu mail y tu contraseña.'),
+          sesiones.length ? null : h('a', { class: 'boton', href: '#/', style: 'align-self: flex-start' }, 'Entrar')),
+      h('div', { class: 'acciones entra e2' },
+        h('a', { class: hay ? 'segundo' : 'boton', href: filtro ? '#/crear/' + filtro : '#/crear' }, icono('mas'), hay ? 'Organizar otro encuentro' : 'Organizar un encuentro'),
+        sesiones.length ? enlace('Salir de este dispositivo', () => {
+          if (!confirm('¿Salir de todos los eventos en este dispositivo? Para volver, entrá con tu mail y tu contraseña.')) return;
+          sesiones = [];
+          guardarSesiones();
+          ir('#/');
+        }) : null)));
 }
-
-/* ---------- Navidad ---------- */
 
 function proximaFecha() {
   const hoy = new Date();
@@ -369,22 +366,9 @@ function proximaFecha() {
   return (new Date(`${anio}-${NAVIDAD.fecha}T23:59:59`) >= hoy ? anio : anio + 1) + '-' + NAVIDAD.fecha;
 }
 
-function pantallaNavidad() {
-  const estrella = (estilo) => imagen('estrella', NAVIDAD.estrella, estilo);
-  montar(copos(),
-    h('header', { class: 'barra' }, marcaNavidad(), h('a', { class: 'enlace', href: '#/portal' }, 'Inicio')),
-    h('main', { class: 'portada' },
-      h('div', { class: 'entra' },
-        h('h1', {}, NAVIDAD.titulo),
-        h('p', {}, NAVIDAD.frase),
-        // Con sorteos en este dispositivo, se muestran acá mismo: "Ya tengo uno" no vuelve al inicio.
-        sesiones.length
-          ? [h('div', { class: 'ficha vidrio', style: 'margin-top: 20px' }, h('h2', {}, 'Tus sorteos'), listaDeEventos()),
-            h('div', { class: 'acciones', style: 'margin-top: 16px' }, h('a', { class: 'segundo', href: '#/crear' }, 'Crear otro sorteo'))]
-          : h('div', { class: 'acciones' }, h('a', { class: 'boton', href: '#/crear' }, 'Crear sorteo'), h('a', { class: 'segundo', href: '#/' }, 'Ya tengo uno'))),
-      NAVIDAD.decoracion ? h('div', { class: 'regalos entra e2' },
-        imagen('flota', NAVIDAD.regaloAzul), imagen('flota', NAVIDAD.regalo),
-        estrella('width:26px;right:18%;top:6%'), estrella('width:16px;right:2%;top:30%;animation-delay:.8s'), estrella('width:18px;left:-2%;bottom:14%;animation-delay:1.6s')) : null));
+function enDosSemanas() {
+  const d = new Date(Date.now() + 14 * 864e5);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function avisoPrivacidad() {
@@ -396,28 +380,50 @@ function avisoPrivacidad() {
     h('p', {}, 'Cargá solo a personas que estén de acuerdo. De los niños, alcanza con el nombre de pila. El mail de un menor es opcional.'));
 }
 
-function pantallaCrear() {
+/** Primero la ocasión; después los datos, con nombre, monto y mensaje ya propuestos. */
+function pantallaCrear(elegida) {
+  const volver = (href) => h('a', { class: 'enlace', href }, 'Volver');
+  if (!OCASIONES[elegida]) {
+    montar(h('header', { class: 'barra' }, marca(), volver(sesiones.length ? '#/portal' : '#/')),
+      h('main', { class: 'centro' },
+        h('div', { class: 'ficha grande vidrio entra' },
+          h('h1', {}, '¿Qué vamos a celebrar?'),
+          h('div', { class: 'ocasiones' }, Object.entries(OCASIONES).map(([clave, o], i) =>
+            h('a', { class: 'ocasion entra', style: `animation-delay:${i * 0.08}s`, href: '#/crear/' + clave }, imagen('', o.dibujo), h('span', {}, o.nombre)))))),
+      pie());
+    return;
+  }
+  const o = OCASIONES[elegida];
+  const navidad = elegida === 'navidad';
   const aviso = zonaAviso();
-  const encuentro = h('input', { name: 'encuentro', maxlength: 60, autocomplete: 'off', value: 'Navidad en familia' });
-  const fecha = h('input', { class: 'num', type: 'date', name: 'fecha', value: proximaFecha() });
-  const resumen = h('span');
-  const mostrarResumen = () => resumen.replaceChildren(...h('p', {}, `${encuentro.value || 'Navidad en familia'} `, h('span', { class: 'suave' }, fecha.value ? fechaCorta(fecha.value) : '')).childNodes);
+  const encuentro = h('input', { name: 'encuentro', maxlength: 60, autocomplete: 'off', value: o.evento });
+  const fecha = h('input', { class: 'num', type: 'date', name: 'fecha', value: navidad ? proximaFecha() : enDosSemanas() });
+  const presupuesto = h('input', { class: 'num', name: 'presupuesto', type: 'number', min: 0, step: 500, inputmode: 'numeric', value: o.presupuesto });
+  const mensaje = h('textarea', { name: 'mensaje', maxlength: 500, rows: 4 }, o.mensaje);
+  const resumen = h('div', { class: 'grupo', style: 'gap: 2px' });
+  const mostrarResumen = () => resumen.replaceChildren(
+    h('p', {}, encuentro.value || o.evento, ' ', h('span', { class: 'suave' }, fecha.value ? fechaCorta(fecha.value) : '')),
+    presupuesto.value ? h('p', { class: 'suave chico' }, 'Monto por regalo: ', importe(Number(presupuesto.value))) : null,
+    mensaje.value ? h('p', { class: 'suave chico recorte' }, '«', mensaje.value, '»') : null);
   mostrarResumen();
-  const datos = h('div', { class: 'plegado', hidden: true }, campo('Nombre del encuentro', encuentro), campo('Fecha', fecha));
+  const datos = h('div', { class: 'plegado', hidden: true },
+    campo('Nombre del encuentro', encuentro), campo('Fecha', fecha),
+    campo('Monto sugerido por regalo', presupuesto), campo('Mensaje para los invitados', mensaje));
   const cambiar = enlace('Cambiar', () => {
     datos.hidden = !datos.hidden;
     cambiar.textContent = datos.hidden ? 'Cambiar' : 'Listo';
     mostrarResumen();
   });
-  montar(copos(),
-    h('header', { class: 'barra' }, marcaNavidad(), h('a', { class: 'enlace', href: '#/navidad' }, 'Volver')),
+  const listo = navidad ? mostrarNavidad : (titulo, bajada, ...hijos) => mostrar(h('h1', {}, titulo), hijos);
+  montar(navidad ? copos() : null,
+    h('header', { class: 'barra' }, navidad ? marcaNavidad() : marca(), volver('#/crear')),
     h('main', { class: 'centro' },
-      NAVIDAD.decoracion ? imagen('flota', NAVIDAD.regalo) : null,
+      ilustracion(elegida, 'flota'),
       h('div', { class: 'ficha vidrio entra' },
-        h('h1', {}, 'Creá tu Amigo Invisible'),
+        h('h1', {}, NAVIDAD.frase),
         formulario(aviso, async (d) => {
-          await pedir('crear', { ...d, modalidad: 'B', acepta: d.acepta === 'on' });
-          mostrarNavidad('Revisá tu mail', null,
+          await pedir('crear', { ...d, ocasion: elegida, modalidad: 'B', acepta: d.acepta === 'on' });
+          listo('Revisá tu mail', null,
             h('p', {}, 'Te enviamos tu acceso a ', d.mail.trim(), '. Abrilo para sumar a los participantes y sortear.'),
             h('p', { class: 'suave chico' }, 'Si no llega, buscalo en correo no deseado.'));
         },
@@ -427,7 +433,7 @@ function pantallaCrear() {
           datos,
           h('div', { class: 'acciones', style: 'gap: 0 6px' }, opcion({ type: 'checkbox', name: 'acepta' }, 'Acepto el'), h('button', { type: 'button', class: 'enlace chico', onclick: avisoPrivacidad }, 'aviso de privacidad')),
           aviso,
-          enviar('Crear sorteo')))),
+          enviar('Crear ' + o.evento)))),
     pie());
 }
 
@@ -1736,17 +1742,33 @@ async function pantallaRegalo(id, persona, vigente, abrirEn) {
       contador.hidden = !n;
     };
     const fila = (x) => h('button', { type: 'button', class: 'fila', onclick: () => abrirHilo(x) },
-      h('span', {}, x.titulo, x.para ? h('span', { class: 'suave' }, (x.lado === 'regala' ? ' · regala ' : ' · para ') + x.para) : null,
+      h('span', {}, x.titulo,
         x.especial && x.lado === 'regala' ? h('span', { class: 'violeta' }, ' · Regalo especial') : null),
       h('span', { class: 'suave' }, x.sinLeer ? h('span', { class: 'contador num' }, String(x.sinLeer)) : null, icono('seguir')));
+    // Mis mensajes o los de un familiar que gestiono: nunca mezclados.
+    let quien = '';
+    const suyos = () => hilos.filter((x) => (x.para || '') === quien);
+    const sinLeerDe = (xs) => xs.reduce((t, x) => t + x.sinLeer, 0);
+    const marcaN = (n) => n ? h('span', { class: 'contador num' }, String(n)) : null;
     const grupo = (lado, titulo, nota) => {
-      const xs = hilos.filter((x) => x.lado === lado);
+      const xs = suyos().filter((x) => x.lado === lado);
       return xs.length ? h('div', { class: 'grupo' }, h('h3', {}, titulo), h('p', { class: 'suave chico' }, nota), xs.map(fila)) : null;
     };
-    const lista = () => zona.replaceChildren(
-      grupo('regala', 'Con quien le regalás', 'Preguntale talles, gustos o lo que necesites. No sabe que sos vos.'),
-      grupo('recibe', 'Tu Amigo Invisible', 'Te escribe sin decir quién es. Respondé acá.'),
-      hilos.length ? null : h('p', { class: 'suave' }, 'Todavía no hay conversaciones.'));
+    const lista = () => {
+      const familia = [...new Set(hilos.map((x) => x.para).filter(Boolean))];
+      const elegir = (nuevo) => { quien = nuevo; lista(); };
+      const opcion = (valor, texto, xs) => h('button', { type: 'button', 'aria-pressed': String(quien === valor), onclick: () => elegir(valor) }, texto, marcaN(sinLeerDe(xs)));
+      zona.replaceChildren(
+        familia.length ? h('div', { class: 'grupo' },
+          h('p', { class: 'suave chico' }, '¿Qué querés consultar?'),
+          h('div', { class: 'seg' },
+            opcion('', 'Mis mensajes', hilos.filter((x) => !x.para)),
+            h('button', { type: 'button', 'aria-pressed': String(quien !== ''), onclick: () => elegir(familia[0]) }, 'Mi familia', marcaN(sinLeerDe(hilos.filter((x) => x.para))))),
+          quien ? h('div', { class: 'seg' }, familia.map((n) => opcion(n, n, hilos.filter((x) => x.para === n)))) : null) : null,
+        grupo('regala', quien ? `Con quien le regala ${quien}` : 'Con quien le regalás', 'Preguntale talles, gustos o lo que necesites. No sabe quién le escribe.'),
+        grupo('recibe', quien ? `El Amigo Invisible de ${quien}` : 'Tu Amigo Invisible', 'Escribe sin decir quién es. Respondé acá.'),
+        suyos().length ? null : h('p', { class: 'suave' }, 'Todavía no hay conversaciones.'));
+    };
     const cargar = () => pedir('mensajes', acceso).then((r) => { hilos = r.hilos; contar(); lista(); },
       (error) => zona.replaceChildren(h('p', { class: 'rojo' }, error.message)));
 
