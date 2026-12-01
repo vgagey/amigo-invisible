@@ -44,7 +44,7 @@ function dibujo(clase, svg) {
 
 const imagen = (clase, src, estilo) => h('img', { class: clase, src, alt: '', style: estilo });
 const icono = (nombre) => dibujo('icono', ICONOS[nombre]);
-const marca = () => h('a', { class: 'marca', href: sesiones.length ? '#/portal' : '#/' }, dibujo('', MARCA.simbolo), MARCA.nombre);
+const marca = () => h('a', { class: 'marca', href: sesiones.length ? '#/portal' : '#/' }, dibujo('', MARCA.simbolo), h('span', { class: 'marca-texto' }, MARCA.nombre, h('small', {}, MARCA.lema)));
 const marcaNavidad = () => {
   const el = marca();
   if (NAVIDAD.decoracion) el.append(imagen('estrella', NAVIDAD.estrella), imagen('estrella', NAVIDAD.estrella));
@@ -280,7 +280,7 @@ function pantallaIngreso() {
     aviso, enviar('Entrar'),
     h('p', { class: 'suave chico' }, 'Si todavía no creaste tu contraseña, dejala vacía y te llega tu acceso por mail.')));
   montar(h('main', { class: 'centro' },
-    h('div', { class: 'bienvenida entra' }, imagen('flor', 'img/flor.svg'), h('b', {}, MARCA.nombre), h('p', { class: 'suave' }, MARCA.lema)),
+    h('div', { class: 'bienvenida entra' }, imagen('flor', 'img/flor.svg'), h('b', {}, MARCA.nombre), h('p', { class: 'suave' }, MARCA.lema), h('p', { class: 'chico suave significado' }, MARCA.significado)),
     h('div', { class: 'ficha vidrio entra e2' },
       h('h1', {}, 'Hola, qué bueno verte'),
       sesiones.length ? h('a', { class: 'boton', href: '#/portal', style: 'align-self: flex-start' }, 'Ver mis sorteos') : null,

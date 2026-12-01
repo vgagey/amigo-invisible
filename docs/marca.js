@@ -3,6 +3,7 @@
 const MARCA = {
   nombre: 'yori',
   lema: 'Inteligencia que conecta momentos',
+  significado: 'yori viene del japonés 寄り: acercarse, reunirse. Un lugar para encontrarnos y regalarnos momentos.',
   firma: 'Powered by GIWA',
   web: 'https://giwa-ia.com/',
   simbolo: '<img src="img/flor.svg" alt="">'

@@ -309,3 +309,9 @@ button.especial:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgb
 .firma-giwa:hover { color: var(--violeta); }
 
 @media (max-width: 720px) { .eventos { grid-template-columns: 1fr; } }
+
+/* Nombre con el lema debajo, chico y discreto */
+.marca-texto { display: flex; flex-direction: column; line-height: 1; }
+.marca-texto small { margin-top: 3px; font-size: 10.5px; font-weight: 400; letter-spacing: 0; color: var(--suave); white-space: nowrap; }
+.significado { max-width: 320px; }
+@media (max-width: 720px) { .lado .marca-texto small { display: none; } }
