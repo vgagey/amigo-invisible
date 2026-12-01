@@ -460,7 +460,10 @@ async function pantallaAdmin(id, token, vigente) {
   const abierto = () => s.estado === 'abierto';
   const nombreDe = (pid) => s.personas.find((p) => p.id === pid)?.nombre || '';
   const adultos = () => s.personas.filter((p) => p.tipo === 'adulto');
-  const regala = (p) => s.evento.modalidad === 'A' || p.tipo === 'adulto';
+  // Un menor con regalo especial adicional (sin "también recibe del sorteo") queda fuera del sorteo: no regala.
+  const cubierta = (p) => p.tipo === 'nino' && s.especiales.some((e) => e.a === p.id && e.modo === 'adicional' && !e.tambien)
+    && !s.especiales.some((e) => e.a === p.id && e.modo === 'reemplaza');
+  const regala = (p) => (s.evento.modalidad === 'A' || p.tipo === 'adulto') && !cubierta(p);
 
   async function cambiar(accion, datos) {
     const antes = s.estado;
@@ -568,9 +571,9 @@ async function pantallaAdmin(id, token, vigente) {
       h('div', { class: 'acciones' },
         abierto() ? abrir('Editar', formularioPersona) : null,
         p.correo && !p.validada ? accion(p.envio === 'enviado' ? 'Reenviar invitación' : 'Invitar', '', 'invitar') : null,
-        !abierto() && !p.validada && !p.responsable ? abrir('Corregir datos', corregir) : null,
+        !abierto() && !p.validada ? abrir('Corregir datos', corregir) : null,
         !abierto() && p.validada ? accion('Reenviar link', '', 'reenviar') : null,
-        s.ingreso === 'clave' && p.tipo === 'adulto' ? enlace('Link personal', () => { d.close(); linkPersonal(p); }) : null,
+        s.ingreso === 'clave' && (p.tipo === 'adulto' || p.correo) ? enlace('Link personal', () => { d.close(); linkPersonal(p); }) : null,
         p.validada ? abrir('Corregir mail', corregirMail) : null,
         p.validada ? accion('Liberar', `¿Liberar el nombre de ${p.nombre}? Se corta el acceso de ${p.mail}. Se borran su lista y las de todos los menores a su cargo.`, 'liberar') : null,
         abierto() ? accion('Quitar', `¿Quitar a ${p.nombre}?`, 'quitarPersona') : null));
@@ -587,7 +590,7 @@ async function pantallaAdmin(id, token, vigente) {
     const aviso = zonaAviso();
     const d = ventana('Corregir datos', formulario(aviso, async (x) => { await cambiar('corregirTelefono', { persona: p.id, ...x }); d.close(); },
       campo('Mail de ' + p.nombre, h('input', { name: 'correo', type: 'email', maxlength: 100, autocomplete: 'off', value: p.correo })),
-      campo('Teléfono de ' + p.nombre, h('input', { class: 'num', name: 'telefono', type: 'tel', maxlength: 25, autocomplete: 'off', value: p.telefono })), aviso, enviar('Guardar')));
+      p.responsable ? null : campo('Teléfono de ' + p.nombre, h('input', { class: 'num', name: 'telefono', type: 'tel', maxlength: 25, autocomplete: 'off', value: p.telefono })), aviso, enviar('Guardar')));
   }
 
   /** Cambiar de responsable es un paso aparte, siempre confirmado. */

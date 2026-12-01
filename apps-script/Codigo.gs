@@ -618,7 +618,8 @@ function limpiarExclusiones_(s) {
 
 function corregirTelefono_(s, pedido) {
   var p = buscarPersona_(s, pedido.persona);
-  if (p.responsable && !p.correo) throw aviso_('Esta persona está a cargo de un adulto.');
+  // Un menor a cargo puede recibir un mail propio para entrar y gestionar sus mensajes.
+  if (p.responsable && !p.correo && !pedido.correo) throw aviso_('Escribí el mail de ' + p.nombre + '.');
   if (p.validada) throw aviso_('Este nombre ya fue validado.');
   var contacto = leerContacto_(pedido, p.responsable);
   if (contacto.correo !== p.correo) quitarAccesos_(p);
@@ -1345,7 +1346,7 @@ function linkPersonal_(pedido) {
     var s = abrirAdmin_(pedido);
     if (s.ingreso !== 'clave') throw aviso_('El link personal es para sorteos con ingreso por contraseña.');
     var p = buscarPersona_(s, pedido.persona);
-    if (p.tipo !== 'adulto') throw aviso_('Elegí un adulto.');
+    if (p.tipo !== 'adulto' && !p.correo) throw aviso_('Primero cargá el mail de ' + p.nombre + ' en Corregir datos.');
     var token = nuevoToken_();
     p.enlace = huella_(token);
     guardar_(s);
