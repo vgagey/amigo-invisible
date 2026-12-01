@@ -4,7 +4,7 @@
  */
 
 // Dirección pública de la app, terminada en "/". Se usa en los links de los mails.
-var URL_APP = 'https://vgagey.github.io/amigo-invisible/';
+var URL_APP = 'https://yori.giwa-ia.com/';
 
 var MAX_PERSONAS = 40;
 var MAX_CREACIONES_POR_DIA = 30; // reserva cupo de mails para los sorteos
