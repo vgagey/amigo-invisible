@@ -305,14 +305,15 @@ async function abrirMisEventos(token, vigente) {
 function listaDeEventos() {
   const ids = [...new Set(sesiones.map((s) => s.id))];
   const zona = h('div', {}, ids.map((id) => {
-    const suyas = sesiones.filter((s) => s.id === id);
+    // Primero lo propio (Mi regalo), al final Organizar: son dos cosas distintas, cada una con su botón.
+    const suyas = sesiones.filter((s) => s.id === id).sort((a, b) => !!a.admin - !!b.admin);
     const s0 = suyas[0];
-    return h('div', { class: 'fila', 'data-evento': id },
-      h('span', { style: 'flex: none' }, s0.encuentro || 'Amigo Invisible'),
-      h('span', { class: 'suave', style: 'flex-wrap: wrap; justify-content: flex-end; padding: 8px 0' },
-        suyas.map((s) => h('a', { class: 'enlace', 'data-acceso': s.admin || s.familia ? null : `${s.id}:${s.persona}`, href: s.admin ? `#/a/${s.id}/${s.token}` : s.familia ? `#/f/${s.id}/${s.token}` : `#/m/${s.id}/${s.persona}` },
-          s.admin ? 'Organizás' : s.familia ? 'Familia' : s.nombre)),
-        s0.fecha ? h('span', { class: 'num' }, fechaCorta(s0.fecha)) : null));
+    const propias = suyas.filter((s) => !s.admin && !s.familia).length;
+    return h('div', { class: 'grupo', 'data-evento': id, style: 'padding: 12px 0' },
+      h('h3', {}, s0.encuentro || 'Amigo Invisible', s0.fecha ? h('span', { class: 'suave num' }, ' · ' + fechaCorta(s0.fecha)) : null),
+      h('div', { class: 'acciones', style: 'gap: 10px' },
+        suyas.map((s) => h('a', { class: s.admin ? 'segundo' : 'boton', 'data-acceso': s.admin || s.familia ? null : `${s.id}:${s.persona}`, href: s.admin ? `#/a/${s.id}/${s.token}` : s.familia ? `#/f/${s.id}/${s.token}` : `#/m/${s.id}/${s.persona}` },
+          s.admin ? 'Organizar' : s.familia ? 'Familia' : propias > 1 ? 'Mi regalo · ' + s.nombre : 'Mi regalo'))));
   }));
   // Los eventos que ya no existen salen de la lista de este dispositivo. No borra nada del servidor.
   if (ids.length) pedir('existen', { ids }).then((r) => {
@@ -376,7 +377,11 @@ function pantallaNavidad() {
       h('div', { class: 'entra' },
         h('h1', {}, NAVIDAD.titulo),
         h('p', {}, NAVIDAD.frase),
-        h('div', { class: 'acciones' }, h('a', { class: 'boton', href: '#/crear' }, 'Crear sorteo'), h('a', { class: 'segundo', href: sesiones.length ? '#/portal' : '#/' }, 'Ya tengo uno'))),
+        // Con sorteos en este dispositivo, se muestran acá mismo: "Ya tengo uno" no vuelve al inicio.
+        sesiones.length
+          ? [h('div', { class: 'ficha vidrio', style: 'margin-top: 20px' }, h('h2', {}, 'Tus sorteos'), listaDeEventos()),
+            h('div', { class: 'acciones', style: 'margin-top: 16px' }, h('a', { class: 'segundo', href: '#/crear' }, 'Crear otro sorteo'))]
+          : h('div', { class: 'acciones' }, h('a', { class: 'boton', href: '#/crear' }, 'Crear sorteo'), h('a', { class: 'segundo', href: '#/' }, 'Ya tengo uno'))),
       NAVIDAD.decoracion ? h('div', { class: 'regalos entra e2' },
         imagen('flota', NAVIDAD.regaloAzul), imagen('flota', NAVIDAD.regalo),
         estrella('width:26px;right:18%;top:6%'), estrella('width:16px;right:2%;top:30%;animation-delay:.8s'), estrella('width:18px;left:-2%;bottom:14%;animation-delay:1.6s')) : null));
@@ -1147,7 +1152,9 @@ async function pantallaAdmin(id, token, vigente) {
   }
 
   function tarjetaCompartir() {
-    const pendientes = s.personas.filter((p) => p.correo && !p.validada && p.envio !== 'enviado').length;
+    const sinInvitar = s.personas.filter((p) => p.correo && !p.validada && p.envio !== 'enviado');
+    const pendientes = sinInvitar.length;
+    const nombres = sinInvitar.map((p) => p.nombre).join(', ').replace(/, ([^,]*)$/, ' y $1');
     const aviso = zonaAviso();
     const url = linkGrupo(id);
     const texto = abierto()
@@ -1159,7 +1166,7 @@ async function pantallaAdmin(id, token, vigente) {
     });
     return h('div', { class: 'tarjeta calido ancha' },
       h('h3', {}, abierto() ? 'Invitá a los participantes' : 'Avisá que ya se sorteó'),
-      pendientes ? h('button', { type: 'button', class: 'boton', style: 'align-self: flex-start', onclick: (ev) => ejecutar(ev.currentTarget, aviso, () => cambiar('invitar')) }, pendientes === 1 ? 'Enviar 1 invitación' : `Enviar ${pendientes} invitaciones`) : null,
+      pendientes ? h('button', { type: 'button', class: 'boton', style: 'align-self: flex-start', onclick: (ev) => ejecutar(ev.currentTarget, aviso, () => cambiar('invitar')) }, pendientes > 3 ? `Enviar ${pendientes} invitaciones` : 'Enviar invitación a ' + nombres) : null,
       h('div', { class: 'acciones' },
         h('a', { class: 'enlace', href: 'https://wa.me/?text=' + encodeURIComponent(texto), target: '_blank', rel: 'noopener' }, 'WhatsApp'),
         copiar('Copiar invitación', () => [
