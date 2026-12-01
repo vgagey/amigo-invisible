@@ -123,6 +123,7 @@ var ACCIONES_ = {
   mensajes: mensajes_,
   hilo: hilo_,
   escribir: escribir_,
+  conectarTelegram: conectarTelegram_,
   guardarClave: guardarClave_,
   guardarDeseos: guardarDeseos_,
   guardarPerfil: guardarPerfil_,
@@ -1240,15 +1241,20 @@ function escribir_(pedido) {
   var s = abrir_(pedido.id);
   var yo = personaConToken_(s, pedido.token);
   exigirMensajes_(s);
+  escribirEnHilo_(s, yo, hiloPedido_(s, yo, pedido.clave), pedido.texto);
+  return hilo_(pedido);
+}
+
+/** Desde la app o desde Telegram. */
+function escribirEnHilo_(s, yo, h, valor) {
   if (hoy_() > s.evento.fecha) throw aviso_('El evento ya pasó.');
-  var texto = validarTexto_(pedido.texto, MAX_MENSAJE);
+  var texto = validarTexto_(valor, MAX_MENSAJE);
   if (!texto) throw aviso_('Escribí un mensaje.');
-  var h = hiloPedido_(s, yo, pedido.clave);
   contarEnvio_('mensajes:' + s.id + ':' + yo.id, MENSAJES_POR_HORA, 3600, 'Mandaste muchos mensajes seguidos. Probá en un rato.');
   var previos = Number(llamar_('select yori.mensaje_agregar(?, ?, ?, ?, ?)::text', [s.id, h.de, h.a, h.lado, texto])[0]);
   // Un solo aviso mientras haya mensajes sin leer: si llegan varios seguidos, no se manda otro mail.
   if (!previos) avisarMensaje_(s, h);
-  return hilo_(pedido);
+  avisarTelegram_(s, h, texto);
 }
 
 /** Aviso por mail a quien lee (o a los adultos que gestionan al menor). Nunca dice quién escribió. */
@@ -1287,6 +1293,346 @@ function sinLeer_(pedido) {
     } catch (error) { /* acceso vencido u otro evento: se ignora */ }
   });
   return { cuentas: cuentas };
+}
+
+/* ---------- Telegram ----------
+ * La clave del bot va en Propiedades del script (TELEGRAM_TOKEN). Cada persona conecta su chat desde Mi regalo.
+ * Un disparador revisa el bot cada minuto (se crea solo con la primera conexión). Los vínculos viven en yori.telegram;
+ * si se libera el nombre ("validada" cambia), el chat deja de valer. */
+
+function tgPropiedades_() {
+  return PropertiesService.getScriptProperties();
+}
+
+function tg_(metodo, datos) {
+  var token = tgPropiedades_().getProperty('TELEGRAM_TOKEN');
+  if (!token) throw aviso_('Telegram todavía no está activado.');
+  var r = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/' + metodo, {
+    method: 'post', contentType: 'application/json', payload: JSON.stringify(datos || {}), muteHttpExceptions: true
+  });
+  var x = JSON.parse(r.getContentText());
+  if (!x.ok) throw new Error('telegram ' + metodo + ': ' + x.description);
+  return x.result;
+}
+
+function tgDecir_(chat, texto) {
+  return tg_('sendMessage', { chat_id: chat, text: String(texto).slice(0, 4000), disable_web_page_preview: true });
+}
+
+/** Desde Mi regalo: link de un solo uso (30 minutos) que abre el bot y vincula el chat a esta persona. */
+function conectarTelegram_(pedido) {
+  var s = abrir_(pedido.id);
+  var p = personaConToken_(s, pedido.token);
+  if (!enSupabase_()) throw aviso_('Telegram todavía no está disponible.');
+  var props = tgPropiedades_();
+  if (!props.getProperty('TELEGRAM_TOKEN')) throw aviso_('Telegram todavía no está activado. Avisale a quien organiza.');
+  var bot = props.getProperty('TELEGRAM_BOT');
+  if (!bot) {
+    bot = tg_('getMe').username;
+    tg_('setMyCommands', { commands: [
+      { command: 'regalo', description: 'A quién le regalás y sus deseos' },
+      { command: 'mensajes', description: 'Tus conversaciones' },
+      { command: 'link', description: 'Entrar a yori' },
+      { command: 'ayuda', description: 'Qué podés hacer acá' }
+    ] });
+    props.setProperty('TELEGRAM_BOT', bot);
+  }
+  var hay = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'revisarTelegram'; });
+  if (!hay) ScriptApp.newTrigger('revisarTelegram').timeBased().everyMinutes(1).create();
+  var codigo = nuevoToken_().slice(0, 24);
+  CacheService.getScriptCache().put('tg:' + codigo, JSON.stringify({ id: s.id, persona: p.id, marca: p.validada || '' }), 1800);
+  return { url: 'https://t.me/' + bot + '?start=' + codigo };
+}
+
+/** Disparador de cada minuto. */
+function revisarTelegram() {
+  var cache = CacheService.getScriptCache();
+  if (cache.get('tg:corriendo')) return;
+  cache.put('tg:corriendo', '1', 55);
+  try {
+    var props = tgPropiedades_();
+    if (!props.getProperty('TELEGRAM_TOKEN')) return;
+    var novedades = tg_('getUpdates', { offset: Number(props.getProperty('TELEGRAM_OFFSET') || 0), timeout: 0, allowed_updates: ['message'] });
+    novedades.forEach(function (u) {
+      props.setProperty('TELEGRAM_OFFSET', String(u.update_id + 1));
+      var m = u.message;
+      if (!m || !m.chat || m.chat.type !== 'private') return;
+      try {
+        atenderTelegram_(m);
+      } catch (error) {
+        if (!error.paraMostrar) console.error('telegram: ' + (error.stack || error));
+        try { tgDecir_(String(m.chat.id), error.paraMostrar ? error.message : 'Algo falló. Probá de nuevo en un rato.'); } catch (e) { /* sin respuesta */ }
+      }
+    });
+  } finally {
+    cache.remove('tg:corriendo');
+  }
+}
+
+function atenderTelegram_(m) {
+  var chat = String(m.chat.id);
+  var texto = String(m.text || '').trim();
+  var primera = texto.split(/\s+/)[0];
+  var orden = texto.charAt(0) === '/' ? primera.slice(1).split('@')[0].toLowerCase() : '';
+  var resto = texto.slice(primera.length).trim();
+  if (orden === 'start' && resto) return tgVincular_(chat, resto);
+  var vinculos = vinculosDe_(chat);
+  if (!vinculos.length) return tgDecir_(chat, 'Para usar este bot, entrá a yori y tocá "Conectar Telegram" en Mi regalo.');
+  if (orden === 'regalo') return tgRegalo_(chat, vinculos);
+  if (orden === 'mensajes') return tgMensajes_(chat, vinculos);
+  if (orden === 'ver') return tgVer_(chat, vinculos, resto);
+  if (orden === 'link' && !resto) return tgDecir_(chat, linksDe_(vinculos));
+  if (orden === 'link' || orden === 'estado' || orden === 'recordar') return tgOrganizar_(chat, vinculos, orden, resto);
+  if (orden === 'salir') {
+    llamar_('select yori.telegram_quitar(?)::text', [chat]);
+    return tgDecir_(chat, 'Listo, desconecté este chat de yori.');
+  }
+  if (!orden && texto) return tgContestar_(chat, vinculos, m, texto);
+  return tgAyuda_(chat, vinculos);
+}
+
+function tgVincular_(chat, codigo) {
+  var cache = CacheService.getScriptCache();
+  var dato = cache.get('tg:' + codigo);
+  if (!dato) return tgDecir_(chat, 'Este link venció o ya se usó. Volvé a tocar "Conectar Telegram" en yori.');
+  cache.remove('tg:' + codigo);
+  var v = JSON.parse(dato);
+  llamar_('select yori.telegram_vincular(?, ?, ?, ?)::text', [chat, v.id, v.persona, v.marca]);
+  var s = abrir_(v.id);
+  var p = buscarPersona_(s, v.persona);
+  var vinculos = [{ s: s, yo: p }];
+  tgDecir_(chat, 'Hola, ' + p.nombre + '. Conectaste yori con Telegram para ' + s.evento.nombre + '.\n\n' +
+    'Acá te llegan los mensajes de tu Amigo Invisible y los podés contestar.\n\n' + linksDe_(vinculos));
+  if (s.estado === 'sorteado') tgRegalo_(chat, vinculos);
+  return tgAyuda_(chat, vinculosDe_(chat));
+}
+
+/** Los vínculos vigentes de un chat: si se liberó el nombre, no cuentan. */
+function vinculosDe_(chat) {
+  return llamar_('select yori.telegram_de(?)::text', [chat]).map(function (t) { return JSON.parse(t); }).map(function (v) {
+    try {
+      var s = abrir_(v.evento);
+      var p = buscarPersona_(s, v.persona);
+      return (p.validada || '') === v.marca ? { s: s, yo: p } : null;
+    } catch (error) {
+      return null;
+    }
+  }).filter(Boolean);
+}
+
+function linksDe_(vinculos) {
+  return vinculos.map(function (v) { return 'Entrar a yori (' + v.s.evento.nombre + '): ' + URL_APP + '#/m/' + v.s.id + '/' + v.yo.id; }).join('\n');
+}
+
+function tgAyuda_(chat, vinculos) {
+  var lineas = ['Qué podés hacer acá:', '/regalo: a quién le regalás y sus deseos', '/mensajes: tus conversaciones',
+    'Para contestar un mensaje, respondelo acá mismo.', '/link: entrar a yori'];
+  if (vinculos.some(function (v) { return esOrganizador_(v.s, v.yo); })) {
+    lineas.push('', 'Como organizadora o organizador:', '/estado: quién entró, quién vio su regalo y mensajes sin leer',
+      '/link Nombre: link personal para crear su contraseña', '/recordar Nombre: recordatorio por Telegram o mail');
+  }
+  lineas.push('', '/salir: desconectar este chat');
+  return tgDecir_(chat, lineas.join('\n'));
+}
+
+/** Uno mismo, los menores que gestiona y, en sorteos familiares, su pareja. */
+function aCargoDe_(s, yo) {
+  return [yo].concat(s.personas.filter(function (x) { return x.id !== yo.id && (gestiona_(x, yo) || parejaFamiliar_(s, x, yo)); }));
+}
+
+function tgRegalo_(chat, vinculos) {
+  vinculos.forEach(function (v) {
+    var s = v.s;
+    if (s.estado !== 'sorteado') return tgDecir_(chat, s.evento.nombre + ': todavía no se hizo el sorteo.');
+    var parejas = mostrar_(s.parejas);
+    var lineas = [s.evento.nombre + ' · ' + s.evento.fecha.split('-').reverse().join('/')];
+    var vieron = [];
+    aCargoDe_(s, v.yo).forEach(function (p) {
+      var regalos = regalosDe_(s, parejas, p.id);
+      if (!regalos.length) return;
+      vieron.push(p.id);
+      lineas.push('', (p.id === v.yo.id ? 'Le regalás a ' : p.nombre + ' le regala a ') + regalos.map(function (x) {
+        return buscarPersona_(s, x.a).nombre + (x.especial ? ' (regalo especial)' : '');
+      }).join(', ') + '.');
+      regalos.forEach(function (x) {
+        var otra = buscarPersona_(s, x.a);
+        var pistas = textoPistas_(otra);
+        lineas.push(pistas ? '\nDeseos de ' + otra.nombre + ':\n' + pistas : '\n' + otra.nombre + ' todavía no compartió su lista de deseos.');
+      });
+    });
+    if (vieron.length === 0) lineas.push('', 'En este sorteo no tenés regalos asignados.');
+    else marcarVisto_(s.id, vieron);
+    tgDecir_(chat, lineas.join('\n'));
+  });
+}
+
+function marcarVisto_(id, ids) {
+  conCandado_(function () {
+    var s = abrir_(id);
+    var cambio = false;
+    ids.forEach(function (x) {
+      var p = buscarPersona_(s, x);
+      if (!p.vio) { p.vio = true; cambio = true; }
+    });
+    if (cambio) guardar_(s);
+  });
+}
+
+function textoPistas_(p) {
+  var talles = { superior: 'Arriba', inferior: 'Abajo', calzado: 'Calzado', otro: 'Otro' };
+  var textos = [['recibir', 'Le gustaría recibir'], ['preferencias', 'Preferencias'], ['personajes', 'Personajes favoritos'], ['pistas', 'Pistas'], ['evitar', 'Mejor evitar']];
+  return pistasDe_(p).map(function (x) {
+    var l = [];
+    if (x.hijo) l.push('Para ' + x.hijo + ':');
+    if (x.talles) l.push('Talles: ' + Object.keys(x.talles).map(function (t) { return talles[t] + ' ' + x.talles[t]; }).join(', '));
+    if (x.gustos) l.push('Le gusta: ' + x.gustos.join(', '));
+    textos.forEach(function (t) { if (x[t[0]]) l.push(t[1] + ': ' + x[t[0]]); });
+    return l.join('\n');
+  }).join('\n\n');
+}
+
+function tituloHilo_(s, yo, h) {
+  var x = verHilo_(s, yo, h, []);
+  return (h.lado === 'regala' ? 'Con ' + x.titulo : x.titulo) + (x.para ? (h.lado === 'regala' ? ' (regala ' : ' (para ') + x.para + ')' : '');
+}
+
+function tgMensajes_(chat, vinculos) {
+  var lista = [];
+  var lineas = [];
+  vinculos.forEach(function (v) {
+    if (v.s.estado !== 'sorteado') return;
+    var sin = sinLeerDe_(v.s);
+    hilosDe_(v.s, v.yo).forEach(function (h) {
+      var n = contarHilo_(sin, h);
+      lista.push({ id: v.s.id, persona: v.yo.id, de: h.de, a: h.a, lado: h.lado });
+      lineas.push(lista.length + '. ' + tituloHilo_(v.s, v.yo, h) + (n ? ' · ' + n + ' sin leer' : ''));
+    });
+  });
+  if (!lista.length) return tgDecir_(chat, 'Todavía no hay conversaciones.');
+  CacheService.getScriptCache().put('tgl:' + chat, JSON.stringify(lista), 21600);
+  return tgDecir_(chat, 'Tus conversaciones:\n' + lineas.join('\n') + '\n\nEscribí /ver y el número para leer y contestar. Por ejemplo: /ver 1');
+}
+
+/** Una conversación guardada en el chat, si la persona todavía la tiene. */
+function hiloDeRef_(vinculos, ref) {
+  var v = vinculos.filter(function (x) { return x.s.id === ref.id && x.yo.id === ref.persona; })[0];
+  var h = v && hilosDe_(v.s, v.yo).filter(function (x) { return x.de === ref.de && x.a === ref.a && x.lado === ref.lado; })[0];
+  if (!h) throw aviso_('Esta conversación ya no está disponible.');
+  exigirMensajes_(v.s);
+  return { s: v.s, yo: v.yo, h: h };
+}
+
+function tgActivar_(chat, ref) {
+  CacheService.getScriptCache().put('tga:' + chat, JSON.stringify(ref), 21600);
+}
+
+function tgVer_(chat, vinculos, resto) {
+  var lista = JSON.parse(CacheService.getScriptCache().get('tgl:' + chat) || '[]');
+  var ref = lista[Number(resto) - 1];
+  if (!ref) return tgDecir_(chat, 'Primero escribí /mensajes y después /ver con el número.');
+  var x = hiloDeRef_(vinculos, ref);
+  var mensajes = llamar_('select yori.mensajes_hilo(?, ?, ?, ?)::text', [x.s.id, x.h.de, x.h.a, x.h.lado]).map(function (t) { return JSON.parse(t); });
+  var otro = x.h.lado === 'regala' ? buscarPersona_(x.s, x.h.a).nombre : x.h.especial ? 'Regalo especial' : 'Amigo Invisible';
+  var cuerpo = mensajes.length ? mensajes.slice(-15).map(function (m) {
+    var f = m.fecha.slice(0, 10).split('-').reverse().slice(0, 2).join('/') + ' ' + m.fecha.slice(11);
+    return (m.autor === x.h.lado ? 'Vos' : otro) + ' · ' + f + '\n' + m.texto;
+  }).join('\n\n') : 'Todavía no hay mensajes.';
+  tgActivar_(chat, ref);
+  return tgDecir_(chat, tituloHilo_(x.s, x.yo, x.h) + '\n\n' + cuerpo + '\n\nLo que escribas ahora se manda a esta conversación.');
+}
+
+function tgContestar_(chat, vinculos, m, texto) {
+  var cache = CacheService.getScriptCache();
+  var ref = (m.reply_to_message && cache.get('tgm:' + chat + ':' + m.reply_to_message.message_id)) || cache.get('tga:' + chat);
+  if (!ref) return tgDecir_(chat, 'Para contestar, respondé a un mensaje o escribí /mensajes y elegí la conversación.');
+  ref = JSON.parse(ref);
+  var x = hiloDeRef_(vinculos, ref);
+  escribirEnHilo_(x.s, x.yo, x.h, texto);
+  tgActivar_(chat, ref);
+  return tgDecir_(chat, 'Enviado: ' + tituloHilo_(x.s, x.yo, x.h) + '.');
+}
+
+/** Cada mensaje nuevo llega completo a quien lo lee (y a los adultos que gestionan al menor). Nunca dice quién escribe. */
+function avisarTelegram_(s, h, texto) {
+  try {
+    if (!tgPropiedades_().getProperty('TELEGRAM_TOKEN')) return;
+    var lector = buscarPersona_(s, h.lado === 'regala' ? h.a : h.de);
+    var lado = h.lado === 'regala' ? 'recibe' : 'regala';
+    var cache = CacheService.getScriptCache();
+    llamar_('select yori.telegram_del_evento(?)::text', [s.id]).map(function (t) { return JSON.parse(t); }).forEach(function (c) {
+      var yo = s.personas.filter(function (x) { return x.id === c.persona; })[0];
+      if (!yo || (yo.validada || '') !== c.marca || (yo.id !== lector.id && !gestiona_(lector, yo))) return;
+      var propio = yo.id === lector.id;
+      var titulo = lado === 'recibe'
+        ? (h.especial ? 'Quien ' + (propio ? 'te' : 'le') + ' hace el regalo especial' : (propio ? 'Tu' : 'El') + ' Amigo Invisible') + (propio ? ' te escribió:' : ' de ' + lector.nombre + ' escribió:')
+        : buscarPersona_(s, h.a).nombre + (propio ? ' te contestó:' : ' le contestó a ' + lector.nombre + ':');
+      var r = tgDecir_(c.chat, titulo + '\n\n' + texto + '\n\nRespondé a este mensaje para contestar.');
+      cache.put('tgm:' + c.chat + ':' + r.message_id, JSON.stringify({ id: s.id, persona: yo.id, de: h.de, a: h.a, lado: lado }), 21600);
+    });
+  } catch (error) {
+    console.error('aviso por telegram: ' + error.message);
+  }
+}
+
+function esOrganizador_(s, p) {
+  var mail = s.organizador && s.organizador.mail;
+  return !!mail && (p.mail === mail || p.correo === mail);
+}
+
+function buscarNombre_(s, texto) {
+  var normal = function (t) { return String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); };
+  var p = s.personas.filter(function (x) { return normal(x.nombre) === normal(texto); })[0];
+  if (!p) throw aviso_('No encontré a "' + texto + '" en ' + s.evento.nombre + '. Escribilo como figura en el sorteo.');
+  return p;
+}
+
+function tgOrganizar_(chat, vinculos, orden, resto) {
+  var mios = vinculos.filter(function (v) { return esOrganizador_(v.s, v.yo); });
+  if (!mios.length) return tgDecir_(chat, 'Esta opción es solo para quien organiza.');
+  if (orden !== 'estado' && !resto) return tgDecir_(chat, 'Escribí también el nombre. Por ejemplo: /' + orden + ' Lucas');
+  mios.forEach(function (v) {
+    if (orden === 'estado') return tgDecir_(chat, estadoTelegram_(v.s));
+    if (orden === 'link') {
+      var url = conCandado_(function () { var s = abrir_(v.s.id); return nuevoLinkPersonal_(s, buscarNombre_(s, resto)); });
+      return tgDecir_(chat, 'Link personal de ' + buscarNombre_(v.s, resto).nombre + ' (sirve una vez, para crear su contraseña):\n' + url);
+    }
+    tgDecir_(chat, recordar_(v.s, buscarNombre_(v.s, resto)));
+  });
+}
+
+function estadoTelegram_(s) {
+  var sin = s.estado === 'sorteado' ? sinLeerDe_(s) : [];
+  var lineas = s.personas.map(function (p) {
+    var n = sin.filter(function (m) { return (m.a === p.id && m.autor === 'regala') || (m.de === p.id && m.autor === 'recibe'); })
+      .reduce(function (t, m) { return t + Number(m.n); }, 0);
+    var partes = [p.nombre, p.responsable && !p.correo ? 'a cargo de ' + buscarPersona_(s, p.responsable).nombre : p.validada ? 'entró' : 'no entró'];
+    if (regala_(s, p)) partes.push(p.vio ? 'vio su regalo' : 'no vio su regalo');
+    if (n) partes.push(n + ' sin leer');
+    return partes.join(' · ');
+  });
+  return s.evento.nombre + '\n\n' + lineas.join('\n');
+}
+
+/** Por Telegram si tiene el chat conectado; si no, por mail. Un menor sin contacto propio: a sus adultos. */
+function recordar_(s, p) {
+  var chats = llamar_('select yori.telegram_del_evento(?)::text', [s.id]).map(function (t) { return JSON.parse(t); });
+  var chatDe = function (x) { var c = chats.filter(function (c) { return c.persona === x.id && (x.validada || '') === c.marca; })[0]; return c && c.chat; };
+  var para = chatDe(p) || p.mail || p.correo ? [p] : s.personas.filter(function (x) { return gestiona_(p, x); });
+  var hechos = [];
+  para.forEach(function (d) {
+    var texto = s.organizador.nombre + ' te recuerda entrar a yori' + (d.id === p.id ? '' : ' por ' + p.nombre) + ' para ver el Amigo Invisible de ' + s.evento.nombre + ' y los mensajes.';
+    var url = URL_APP + '#/m/' + s.id + '/' + d.id;
+    var chat = chatDe(d);
+    if (chat) {
+      tgDecir_(chat, 'Hola, ' + d.nombre + '. ' + texto + '\n\n' + url);
+      hechos.push(d.nombre + ' por Telegram');
+    } else if (d.mail || d.correo) {
+      if (MailApp.getRemainingDailyQuota() < 1) throw aviso_('Hoy ya no quedan mails disponibles.');
+      enviarMail_({ para: d.mail || d.correo, asunto: 'Recordatorio de yori', titulo: 'Hola, ' + d.nombre, texto: texto, boton: 'Entrar a yori', url: url, de: s.organizador.nombre });
+      hechos.push(d.nombre + ' por mail');
+    }
+  });
+  return hechos.length ? 'Recordatorio enviado a ' + hechos.join(' y ') + '.' : p.nombre + ' no tiene mail ni Telegram cargado.';
 }
 
 /* ---------- Contraseña opcional ----------
@@ -1344,14 +1690,17 @@ function reclamar_(pedido) {
 function linkPersonal_(pedido) {
   return conCandado_(function () {
     var s = abrirAdmin_(pedido);
-    if (s.ingreso !== 'clave') throw aviso_('El link personal es para sorteos con ingreso por contraseña.');
-    var p = buscarPersona_(s, pedido.persona);
-    if (p.tipo !== 'adulto' && !p.correo) throw aviso_('Primero cargá el mail de ' + p.nombre + ' en Corregir datos.');
-    var token = nuevoToken_();
-    p.enlace = huella_(token);
-    guardar_(s);
-    return { url: URL_APP + '#/c/' + s.id + '/' + p.id + '/' + token };
+    return { url: nuevoLinkPersonal_(s, buscarPersona_(s, pedido.persona)) };
   });
+}
+
+function nuevoLinkPersonal_(s, p) {
+  if (s.ingreso !== 'clave') throw aviso_('El link personal es para sorteos con ingreso por contraseña.');
+  if (p.tipo !== 'adulto' && !p.correo) throw aviso_('Primero cargá el mail de ' + p.nombre + ' en Corregir datos.');
+  var token = nuevoToken_();
+  p.enlace = huella_(token);
+  guardar_(s);
+  return URL_APP + '#/c/' + s.id + '/' + p.id + '/' + token;
 }
 
 function claveConLink_(pedido) {

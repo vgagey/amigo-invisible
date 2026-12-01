@@ -1771,6 +1771,18 @@ async function pantallaRegalo(id, persona, vigente, abrirEn) {
     return { zona, contador, cargar };
   }
 
+  /** Vincula un chat de Telegram: ahí llegan el regalo, el link y los mensajes, que se contestan desde el chat. */
+  function ventanaTelegram() {
+    const zona = h('div', { class: 'grupo' }, h('p', { class: 'suave' }, 'Preparando…'));
+    ventana('Conectar Telegram',
+      h('p', { class: 'suave chico' }, 'En Telegram vas a recibir a quién le regalás, el link a yori y los mensajes de tu Amigo Invisible completos, y los vas a poder contestar desde ahí.'),
+      zona);
+    pedir('conectarTelegram', acceso).then(({ url }) => zona.replaceChildren(
+      h('a', { class: 'boton', href: url, target: '_blank', rel: 'noopener', style: 'align-self: flex-start' }, 'Abrir Telegram'),
+      h('p', { class: 'suave chico' }, 'En el chat tocá "Iniciar". El link vence en 30 minutos.')),
+    (error) => zona.replaceChildren(h('p', { class: 'rojo' }, error.message)));
+  }
+
   /** Contraseña opcional para volver a entrar con mail y contraseña desde el link del grupo. */
   function ventanaClave() {
     const aviso = zonaAviso();
@@ -1793,6 +1805,7 @@ async function pantallaRegalo(id, persona, vigente, abrirEn) {
       h('div', { class: 'acciones' },
         enlace(`${yo.evento.nombre} · ${fechaCorta(yo.evento.fecha)}`, () => ventana(yo.evento.nombre, h('p', { class: 'suave' }, 'Organiza ' + yo.organizador + '.'), datosEvento(yo.evento), calendario(yo.evento))),
         enlace(yo.conClave ? 'Cambiar contraseña' : 'Crear contraseña', ventanaClave),
+        enlace('Conectar Telegram', ventanaTelegram),
         enlace('Eliminar mis datos', () => eliminarDatos(yo, 'tus datos')),
         enlace('Salir', () => { olvidar(id, persona); ir('#/'); }))),
     saludo, vistas, regalo, preferencias, familia, mensajes));
