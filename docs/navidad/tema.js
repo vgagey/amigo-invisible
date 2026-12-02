@@ -36,6 +36,17 @@ const OCASIONES = {
     mensaje: '¡Nos regalamos aunque estemos lejos! Entrá, mirá a quién le regalás y dejá tu dirección de envío en tus preferencias para que el regalo te llegue a casa.'
   }
 };
-// Próximamente: se muestra en Modos de juego, sin crear.
-const PROXIMAMENTE = [{ nombre: 'Robar regalos', descripcion: 'Cada uno trae un regalo y se juega por turnos: abrís uno nuevo o le robás uno a otro.' }];
+// Robar regalos no tiene asignaciones: se sortea el orden de turnos y se juega en el encuentro.
+OCASIONES.robar = {
+  nombre: 'Robar regalos', evento: 'Robar regalos', dibujo: 'img/robar.svg', presupuesto: 15000,
+  descripcion: 'Cada uno trae un regalo y se juega por turnos: abrís uno nuevo o le robás uno a otro.',
+  mensaje: '¡Jugamos a Robar regalos! Traé un regalo envuelto. En el encuentro, por turnos, cada uno abre uno nuevo o le roba uno a otro. Entrá para ver tu turno.'
+};
+const REGLAS_ROBAR = [
+  'Cada uno trae un regalo envuelto, del monto acordado.',
+  'En tu turno abrís un regalo nuevo o le robás uno ya abierto a otra persona.',
+  'A quien le roban, vuelve a jugar: abre uno nuevo o roba otro, pero no el que le acaban de sacar.',
+  'Un regalo se roba hasta 3 veces; después queda fijo.',
+  'Termina cuando se abre el último regalo.'
+];
 const ocasionDe = (x) => OCASIONES[x] || OCASIONES.navidad;

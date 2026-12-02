@@ -344,13 +344,11 @@ function menuPrincipal(actual) {
   return h('nav', { 'aria-label': 'Principal' }, item('inicio', 'Inicio', '#/portal'), item('modos', 'Modos de juego', '#/modos'), item('reglas', 'Reglas', '#/reglas'));
 }
 
-/** Un modo por tarjeta: dibujo, para qué sirve y crear. Los próximos se muestran sin botón. */
+/** Un modo por tarjeta: dibujo, para qué sirve y crear. */
 function tarjetasModos() {
   return h('div', { class: 'modos' },
     Object.entries(OCASIONES).map(([clave, o], i) => h('a', { class: 'modo tarjeta entra', style: `animation-delay:${i * 0.06}s`, href: '#/crear/' + clave },
-      imagen('ilustra', o.dibujo), h('h3', {}, o.nombre), h('p', { class: 'suave chico' }, o.descripcion), h('span', { class: 'enlace chico' }, 'Crear'))),
-    PROXIMAMENTE.map((o) => h('div', { class: 'modo tarjeta proximo' },
-      imagen('ilustra', 'img/flor.svg'), h('h3', {}, o.nombre), h('p', { class: 'suave chico' }, o.descripcion), h('span', { class: 'suave chico' }, 'Próximamente'))));
+      imagen('ilustra', o.dibujo), h('h3', {}, o.nombre), h('p', { class: 'suave chico' }, o.descripcion), h('span', { class: 'enlace chico' }, 'Crear'))));
 }
 
 /** Inicio: portada, mis eventos y los modos para crear uno nuevo. */
@@ -396,7 +394,8 @@ function pantallaReglas() {
         regla('Menores', 'Siempre a cargo de un adulto, que ve su regalo, sus preferencias y sus mensajes.'),
         regla('Regalos especiales', 'Un regalo extra para alguien en particular, además del sorteo.'),
         regla('Mensajes anónimos', 'Podés escribirle a quien le regalás para preguntarle talles o gustos. Nunca sabe quién le escribe.'),
-        regla('Privacidad', 'Quien organiza ve quién ya vio su regalo, pero no quién le regala a quién, salvo en una emergencia.'))));
+        regla('Privacidad', 'Quien organiza ve quién ya vio su regalo, pero no quién le regala a quién, salvo en una emergencia.'),
+        regla('Robar regalos', 'Se sortea solo el orden de turnos. ' + REGLAS_ROBAR.slice(1).join(' ')))));
 }
 
 function proximaFecha() {
@@ -504,7 +503,8 @@ async function pantallaAdmin(id, token, vigente) {
   // Un menor con regalo especial adicional (sin "también recibe del sorteo") queda fuera del sorteo: no regala.
   const cubierta = (p) => p.tipo === 'nino' && s.especiales.some((e) => e.a === p.id && e.modo === 'adicional' && !e.tambien)
     && !s.especiales.some((e) => e.a === p.id && e.modo === 'reemplaza');
-  const regala = (p) => (s.evento.modalidad === 'A' || p.tipo === 'adulto') && !cubierta(p);
+  const robar = s.evento.ocasion === 'robar';
+  const regala = (p) => robar || ((s.evento.modalidad === 'A' || p.tipo === 'adulto') && !cubierta(p));
 
   async function cambiar(accion, datos) {
     const antes = s.estado;
@@ -547,7 +547,7 @@ async function pantallaAdmin(id, token, vigente) {
         campo('Fecha', h('input', { class: 'num', type: 'date', name: 'fecha', value: e.fecha })),
         campo('Presupuesto (opcional)', h('input', { class: 'num', type: 'number', name: 'presupuesto', min: 0, step: '0.01', inputmode: 'decimal', value: e.presupuesto === null ? '' : e.presupuesto.toFixed(2) }))),
       campo('Mensaje (opcional)', h('textarea', { name: 'mensaje', maxlength: 500, value: e.mensaje })),
-      h('fieldset', {},
+      robar ? null : h('fieldset', {},
         h('legend', {}, 'Cómo se reparten los regalos'),
         opcion({ type: 'radio', name: 'modalidad', value: 'B', checked: e.modalidad === 'B' }, 'Cada adulto regala a un adulto y a un niño'),
         opcion({ type: 'radio', name: 'modalidad', value: 'A', checked: e.modalidad === 'A' }, 'Adultos entre sí y niños entre sí')),
@@ -1096,7 +1096,7 @@ async function pantallaAdmin(id, token, vigente) {
       filas.push(['Adultos', '#a855f7', contar(base.filter((p) => p.tipo === 'adulto'))]);
       filas.push(['Niños', '#00c9a0', contar(base.filter((p) => p.tipo === 'nino'))]);
     }
-    return { titulo: abierto() ? 'Ya entraron' : 'Ya vieron su regalo', filas, faltan: base.filter((p) => !hecho(p)) };
+    return { titulo: abierto() ? 'Ya entraron' : robar ? 'Ya vieron su turno' : 'Ya vieron su regalo', filas, faltan: base.filter((p) => !hecho(p)) };
   }
 
   function arcos(filas) {
@@ -1114,8 +1114,9 @@ async function pantallaAdmin(id, token, vigente) {
     const conMail = s.personas.filter((p) => p.mail || p.correo).length;
     const sinMail = s.personas.some((p) => !p.responsable && !p.validada && !p.correo);
     const nombres = a.faltan.map((p) => p.nombre).join(', ');
+    const suyo = robar ? 'su turno' : 'su regalo';
     const estado = !s.personas.length ? 'Empezá por sumar a los participantes.'
-      : !abierto() ? (a.faltan.length ? `El sorteo está hecho. ${a.faltan.length === 1 ? 'Falta 1 persona' : `Faltan ${a.faltan.length} personas`} por ver su regalo.` : 'El sorteo está hecho y todos vieron su regalo.')
+      : !abierto() ? (a.faltan.length ? `El sorteo está hecho. ${a.faltan.length === 1 ? 'Falta 1 persona' : `Faltan ${a.faltan.length} personas`} por ver ${suyo}.` : `El sorteo está hecho y todos vieron ${suyo}.`)
         : a.faltan.length ? `${a.faltan.length === 1 ? 'Falta entrar 1 persona' : `Faltan entrar ${a.faltan.length} personas`}. Podés sortear igual.` : 'Está todo listo para sortear.';
 
     const sortear = h('button', {
@@ -1132,10 +1133,10 @@ async function pantallaAdmin(id, token, vigente) {
         await cambiar('sortear');
         festejo();
       })
-    }, 'Sortear');
+    }, robar ? 'Sortear turnos' : 'Sortear');
     const repetir = h('button', {
       type: 'button', class: 'segundo', onclick: (ev) => {
-        if (!confirm('¿Anular el sorteo actual? Quienes ya vieron a quién le regalan van a tener otra persona.')) return;
+        if (!confirm(robar ? '¿Anular el orden de turnos? Se borra también la partida anotada.' : '¿Anular el sorteo actual? Quienes ya vieron a quién le regalan van a tener otra persona.')) return;
         ejecutar(ev.currentTarget, aviso, () => cambiar('reabrir'));
       }
     }, 'Volver a sortear');
@@ -1144,6 +1145,7 @@ async function pantallaAdmin(id, token, vigente) {
     zonas.resumen.replaceChildren(...[
       h('div', { class: 'cab' }, h('div', {}, h('h1', {}, 'Hola, ' + s.organizador), h('p', { class: 'suave' }, estado)), !s.personas.length ? agregar : abierto() ? sortear : repetir),
       aviso,
+      !abierto() && s.juego ? h('div', { class: 'grupo' }, h('h2', {}, 'Partida'), tablero(s.juego, [], (datos) => cambiar('jugar', datos))) : null,
       h('div', { class: 'datos' },
         a.filas[0][2][1] ? h('div', { class: 'tarjeta arcos' }, arcos(a.filas),
           h('div', { class: 'columna' }, h('h3', {}, a.titulo),
@@ -1152,14 +1154,14 @@ async function pantallaAdmin(id, token, vigente) {
         h('div', { class: 'tarjeta' }, h('span', { class: 'chico suave' }, 'Presupuesto por regalo'), h('span', { class: 'cifra' }, e.presupuesto !== null ? importe(e.presupuesto) : 'Sin definir')),
         s.personas.length ? tarjetaCompartir() : null),
       a.faltan.length ? h('div', {},
-        h('div', { class: 'cab' }, h('h3', {}, abierto() ? 'Falta que entren' : 'Falta que vean su regalo'), enlace('Actualizar', (ev) => ejecutar(ev.currentTarget, aviso, () => cambiar('admin')))),
+        h('div', { class: 'cab' }, h('h3', {}, abierto() ? 'Falta que entren' : 'Falta que vean ' + suyo), enlace('Actualizar', (ev) => ejecutar(ev.currentTarget, aviso, () => cambiar('admin')))),
         a.faltan.slice(0, 4).map((p) => {
           const [texto, clase] = estadoPersona(p);
           return h('button', { type: 'button', class: 'fila', onclick: () => verPersona(p) }, h('span', {}, p.nombre), h('span', { class: clase }, texto, icono('seguir')));
         }),
         a.faltan.length > 4 ? enlace(`Ver ${a.faltan.length - 4} más`, () => ver('participantes')) : null) : null,
       sinMail && !abierto() ? h('p', { class: 'chico ambar' }, 'Hay nombres sin validar: quien conozca su teléfono podría entrar primero y ver ese regalo. Revisá en Participantes quién entró.') : null,
-      abierto() ? null : emergencia()].filter(Boolean));
+      abierto() || robar ? null : emergencia()].filter(Boolean));
   }
 
   /** Solo quien organiza: exige un PIN que llega a su mail y no queda en pantalla al salir. */
@@ -1195,7 +1197,7 @@ async function pantallaAdmin(id, token, vigente) {
     const url = linkGrupo(id);
     const texto = abierto()
       ? `${s.evento.nombre}: entrá, tocá tu nombre y validá tu PIN. ${url}`
-      : `¡Ya se hizo el sorteo de ${s.evento.nombre}! Entrá para ver a quién le regalás. ${url}`;
+      : `¡Ya se hizo el sorteo de ${s.evento.nombre}! Entrá para ver ${robar ? 'tu turno' : 'a quién le regalás'}. ${url}`;
     const copiar = (que, listo) => enlace(que, async () => {
       const t = listo();
       try { await navigator.clipboard.writeText(t); aviso.decir('Copiado', 'verde'); } catch { aviso.decir(t, 'mensaje'); }
@@ -1210,7 +1212,7 @@ async function pantallaAdmin(id, token, vigente) {
           'Fecha: ' + fechaCorta(s.evento.fecha),
           s.evento.presupuesto !== null ? 'Presupuesto: ' + importe(s.evento.presupuesto) : '',
           s.evento.mensaje,
-          abierto() ? 'Entrá, tocá tu nombre y validá tu PIN:' : 'Ya se hizo el sorteo. Entrá para ver a quién le regalás:',
+          abierto() ? 'Entrá, tocá tu nombre y validá tu PIN:' : `Ya se hizo el sorteo. Entrá para ver ${robar ? 'tu turno' : 'a quién le regalás'}:`,
           url
         ].filter(Boolean).join('\n')),
         copiar('Copiar link', () => url)),
@@ -1219,7 +1221,8 @@ async function pantallaAdmin(id, token, vigente) {
 
   for (const [z, texto, dib] of SECCIONES) botones[z] = itemMenu(dib, texto, { onclick: () => ver(z) });
   conMenu('largo',
-    [h('nav', { 'aria-label': 'Sorteo' }, Object.values(botones)),
+    // Robar regalos no usa familias, exclusiones ni especiales.
+    [h('nav', { 'aria-label': 'Sorteo' }, Object.entries(botones).filter(([z]) => !robar || !['familias', 'exclusiones', 'especiales'].includes(z)).map(([, b]) => b)),
       h('div', { class: 'aparte' }, itemMenu('salir', 'Salir', { onclick: () => { olvidar(id, 'admin'); ir('#/'); } }))],
     ...Object.values(zonas));
   pintar(true);
@@ -1491,6 +1494,32 @@ function verPistas(pistas, adulto) {
         .map(([k, t]) => x[k] ? [h('dt', {}, t), h('dd', {}, x[k])] : [])))));
 }
 
+/** Robar regalos: a quién le toca, los regalos abiertos y el orden de turnos. Con "jugar", quien organiza anota cada jugada. */
+function tablero(j, mios, jugar) {
+  const aviso = zonaAviso();
+  const terminado = !j.actual;
+  const jugada = (ev, datos) => ejecutar(ev.currentTarget, aviso, () => jugar(datos));
+  return h('div', { class: 'grupo tablero' },
+    h('p', {}, terminado ? 'Terminó la partida.' : ['Le toca a ', h('b', {}, j.deActual), mios.includes(j.actual) ? ' (vos)' : '']),
+    jugar && !terminado ? formulario(aviso, (d) => jugar({ jugada: 'abrir', regalo: d.regalo }),
+      h('div', { class: 'cab' }, campo('Abrió un regalo nuevo', h('input', { name: 'regalo', maxlength: 60, autocomplete: 'off', placeholder: 'Ej.: taza azul' })), enviar('Anotar'))) : null,
+    h('h3', {}, 'Regalos abiertos'),
+    j.regalos.length ? j.regalos.map((r, i) => {
+      const fijo = r.robos >= j.maxRobos;
+      const puede = jugar && !terminado && !fijo && i !== j.bloqueado && r.tiene !== j.actual;
+      return h('div', { class: 'fila' + (mios.includes(r.tiene) ? ' mia' : '') },
+        h('span', {}, r.nombre, h('span', { class: 'suave' }, ' · ' + r.de)),
+        h('span', { class: 'suave chico' }, fijo ? 'Queda fijo' : ['Robos ', h('span', { class: 'num' }, `${r.robos}/${j.maxRobos}`)],
+          puede ? h('button', { type: 'button', class: 'segundo', onclick: (ev) => jugada(ev, { jugada: 'robar', regalo: i }) }, 'Robar') : null));
+    }) : h('p', { class: 'suave' }, 'Todavía no se abrió ningún regalo.'),
+    h('h3', {}, 'Turnos'),
+    h('ol', { class: 'turnos' }, j.turnos.map((t) => h('li', { class: [t.id === j.actual ? 'actual' : '', mios.includes(t.id) ? 'mio' : ''].join(' ').trim() || null }, t.nombre))),
+    jugar ? h('div', { class: 'acciones' },
+      j.puedeDeshacer ? enlace('Deshacer la última jugada', (ev) => jugada(ev, { jugada: 'deshacer' })) : null,
+      enlace('Reiniciar la partida', (ev) => { if (confirm('¿Reiniciar la partida? Se borran los regalos anotados; el orden de turnos queda igual.')) jugada(ev, { jugada: 'reiniciar' }); })) : null,
+    aviso);
+}
+
 async function pantallaRegalo(id, persona, vigente, abrirEn) {
   const sesion = sesiones.find((s) => s.id === id && s.persona === persona && !s.admin && !s.familia);
   if (!sesion) return ir(`#/g/${id}/elegir`);
@@ -1746,24 +1775,38 @@ async function pantallaRegalo(id, persona, vigente, abrirEn) {
       i >= 0 ? h('div', { class: 'seg' }, deFamilia.map(([n], j) => opcion(j, n, j === i))) : null);
   }
   if (deFamilia.length) verRegalo(-1);
+  const robar = yo.evento.ocasion === 'robar';
   const regalo = h('main', {}, h('div', { class: 'columna' },
-    h('h2', {}, 'A quién le regalo'),
-    deFamilia.length ? elegirRegalo : null,
-    miRegalo, deFamilia.map(([, z]) => z),
-    deOtro));
+    h('h2', {}, robar ? 'Mi turno' : 'A quién le regalo'),
+    robar ? vistaTurno() : [deFamilia.length ? elegirRegalo : null, miRegalo, deFamilia.map(([, z]) => z), deOtro]));
+
+  /** Robar regalos: mi turno (y el de los menores a cargo), las reglas y la partida a la vista. */
+  function vistaTurno() {
+    const j = yo.juego;
+    const reglas = [h('h3', {}, 'Cómo se juega'), h('ul', { class: 'reglas-robar' }, REGLAS_ROBAR.map((t) => h('li', {}, t)))];
+    if (!j) return h('div', { class: 'grupo' }, h('div', { class: 'caja' }, dib(), h('p', {}, 'Todavía no se sortearon los turnos.')), reglas);
+    const n = (pid) => j.turnos.findIndex((t) => t.id === pid) + 1;
+    const mios = [yo.persona, ...yo.aCargo.map((x) => x.persona)];
+    return h('div', { class: 'grupo' },
+      h('div', { class: 'caja' }, h('p', { class: 'suave' }, 'Tu turno'), h('p', { class: 'nombre' }, h('span', { class: 'num' }, n(yo.persona)), ' de ', h('span', { class: 'num' }, j.turnos.length)),
+        yo.aCargo.map((x) => n(x.persona) ? h('p', { class: 'suave chico' }, x.nombre + ': turno ', h('span', { class: 'num' }, n(x.persona))) : null)),
+      reglas,
+      h('div', { class: 'cab' }, h('h3', {}, 'La partida'), enlace('Actualizar', navegar)),
+      tablero(j, mios, null));
+  }
   const preferencias = h('main', { hidden: true }, h('div', { class: 'columna' },
     h('div', {}, h('h2', {}, 'Mis preferencias'), h('p', { class: 'suave chico' }, 'Contale a yori qué te gusta. Todo es opcional.')),
     propia,
     chicos ? [h('h2', { style: 'margin-top: 18px' }, 'A tu cargo'), barra, paneles] : null));
-  const nucleo = yo.familia ? vistaNucleo() : null;
+  const nucleo = yo.familia && !robar ? vistaNucleo() : null;
   const familia = !nucleo ? null : h('main', { hidden: true }, h('div', { class: 'columna' },
     h('h2', {}, 'Mi familia'),
     yo.miFamilia.length ? h('p', { class: 'suave' }, yo.miFamilia.join(', ')) : null,
     nucleo.zona));
 
-  const charla = yo.sorteado ? vistaMensajes() : null;
+  const charla = yo.sorteado && !robar ? vistaMensajes() : null;
   const mensajes = !charla ? null : h('main', { hidden: true }, h('div', { class: 'columna' }, h('h2', {}, 'Mensajes'), charla.zona));
-  const secciones = [['A quién le regalo', regalo], ['Mis preferencias', preferencias], familia ? ['Mi familia', familia, nucleo.cargar] : null,
+  const secciones = [[robar ? 'Mi turno' : 'A quién le regalo', regalo], ['Mis preferencias', preferencias], familia ? ['Mi familia', familia, nucleo.cargar] : null,
     charla ? [h('span', {}, 'Mensajes', charla.contador), mensajes, charla.cargar] : null].filter(Boolean);
   const vistas = h('div', { class: 'acciones vistas', role: 'tablist', 'aria-label': 'Secciones' });
   const cargadas = new Set();

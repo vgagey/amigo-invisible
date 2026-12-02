@@ -323,7 +323,15 @@ button.especial:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgb
 .modo h3 { font-size: 15px; }
 .modo .enlace { margin-top: auto; }
 .modo:active { transform: scale(.98); }
-.proximo { opacity: .65; }
-.proximo:hover { transform: none; box-shadow: none; border-color: var(--linea); }
 .reglas { gap: 20px; }
 @media (max-width: 720px) { .portada h1 { font-size: 24px; } .modos { grid-template-columns: 1fr; } }
+
+/* Robar regalos */
+.tablero .fila { cursor: default; }
+.tablero .fila > span:last-child { display: flex; align-items: center; gap: 10px; }
+.tablero .fila.mia { border-color: #cbb5f7; }
+.turnos { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
+.turnos li::marker { font-family: 'Courier New', monospace; }
+.turnos li.actual { color: var(--azul, #0090FF); }
+.turnos li.mio { font-weight: 600; }
+.reglas-robar { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--suave, #4A5875); }

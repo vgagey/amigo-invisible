@@ -124,6 +124,7 @@ var ACCIONES_ = {
   hilo: hilo_,
   escribir: escribir_,
   conectarTelegram: conectarTelegram_,
+  jugar: conAdmin_(jugar_),
   guardarClave: guardarClave_,
   guardarDeseos: guardarDeseos_,
   guardarPerfil: guardarPerfil_,
@@ -195,12 +196,14 @@ function verAdmin_(s) {
     verificacion: s.estado === 'abierto' ? verificar_(s, s.exclusiones) : null,
     propuestas: propuestas_(s),
     verificacionConPropuestas: propuestas_(s).length ? verificar_(s, s.exclusiones.concat(comoExclusiones_(propuestas_(s)))) : null,
-    sinRelacion: sinRelacion_(s)
+    sinRelacion: sinRelacion_(s),
+    juego: verJuego_(s)
   };
 }
 
 /** Usa la misma función que el sorteo real, sin guardar nada. */
 function verificar_(s, exclusiones) {
+  if (esRobar_(s)) return s.personas.length >= 3 ? { ok: true, motivo: '' } : { ok: false, motivo: 'Hacen falta al menos 3 participantes.' };
   try {
     repartirRegalos_(s, exclusiones);
     return { ok: true, motivo: '' };
@@ -331,7 +334,7 @@ function guardarEvento_(s, pedido) {
   s.evento = leerEvento_(pedido, s.evento.ocasion);
 }
 
-var OCASIONES_ = { navidad: 'Navidad en familia', amigo: 'Amigo Invisible', oficina: 'Regalos en la oficina', distancia: 'Amigo Invisible a distancia' };
+var OCASIONES_ = { navidad: 'Navidad en familia', amigo: 'Amigo Invisible', oficina: 'Regalos en la oficina', distancia: 'Amigo Invisible a distancia', robar: 'Robar regalos' };
 
 function leerEvento_(pedido, ocasionActual) {
   var ocasion = OCASIONES_[pedido.ocasion] ? pedido.ocasion : ocasionActual || 'navidad';
@@ -486,7 +489,7 @@ function cruza_(s, de, a) {
 }
 
 function propuestas_(s) {
-  if (!s.propuestas || s.estado !== 'abierto') return [];
+  if (!s.propuestas || s.estado !== 'abierto' || esRobar_(s)) return [];
   var pares = {};
   var orden = [];
   relaciones_(s).forEach(function (x) {
@@ -739,6 +742,7 @@ function reabrir_(s) {
   if (s.estado !== 'sorteado') return;
   s.estado = 'abierto';
   s.parejas = '';
+  s.juego = null;
   s.personas.forEach(function (p) { p.envio = ''; p.vio = false; });
 }
 
@@ -751,8 +755,9 @@ function sortear_(pedido) {
     var sinRevisar = propuestas_(s).length;
     if (sinRevisar) throw aviso_('Hay ' + sinRevisar + (sinRevisar === 1 ? ' exclusión propuesta' : ' exclusiones propuestas') + ' sin revisar. Aceptalas o descartalas primero.');
 
-    var parejas;
-    try {
+    var parejas = {};
+    if (esRobar_(s)) s.juego = sortearTurnos_(s);
+    else try {
       parejas = repartirRegalos_(s, s.exclusiones);
     } catch (error) {
       throw aviso_(error.message);
@@ -1299,6 +1304,91 @@ function sinLeer_(pedido) {
   return { cuentas: cuentas };
 }
 
+/* ---------- Robar regalos ----------
+ * Cada persona trae un regalo. Se sortea solo el orden de turnos (no usa Sorteo.gs).
+ * En su turno, cada uno abre un regalo nuevo o roba uno abierto; a quien le roban, juega de nuevo.
+ * Un regalo se roba hasta MAX_ROBOS_ veces y no se puede recuperar en el acto el que te acaban de robar. */
+
+var MAX_ROBOS_ = 3;
+
+function esRobar_(s) { return s.evento.ocasion === 'robar'; }
+
+function sortearTurnos_(s) {
+  if (s.personas.length < 3) throw aviso_('Hacen falta al menos 3 participantes.');
+  var ids = s.personas.map(function (p) { return p.id; });
+  for (var i = ids.length - 1; i > 0; i--) {
+    var j = Math.floor(Math.random() * (i + 1));
+    var t = ids[i]; ids[i] = ids[j]; ids[j] = t;
+  }
+  return partidaNueva_(ids);
+}
+
+function partidaNueva_(turnos) {
+  return { turnos: turnos, regalos: [], actual: turnos[0], siguiente: 1, bloqueado: -1, anterior: null };
+}
+
+/** Lo que ven quien organiza y los participantes: el juego es a la vista de todos. */
+function verJuego_(s) {
+  var j = s.juego;
+  if (!j || !esRobar_(s)) return null;
+  var nombre = function (id) { var p = s.personas.filter(function (x) { return x.id === id; })[0]; return p ? p.nombre : ''; };
+  return {
+    turnos: j.turnos.map(function (id) { return { id: id, nombre: nombre(id) }; }),
+    regalos: j.regalos.map(function (r) { return { nombre: r.nombre, tiene: r.tiene, de: nombre(r.tiene), robos: r.robos }; }),
+    actual: j.actual, deActual: nombre(j.actual), bloqueado: j.bloqueado, maxRobos: MAX_ROBOS_, puedeDeshacer: !!j.anterior
+  };
+}
+
+function jugar_(s, pedido) {
+  if (!esRobar_(s) || s.estado !== 'sorteado' || !s.juego) throw aviso_('Primero sorteá los turnos.');
+  var j = s.juego;
+  if (pedido.jugada === 'deshacer') {
+    if (!j.anterior) throw aviso_('No hay nada para deshacer.');
+    s.juego = j.anterior;
+    return;
+  }
+  if (pedido.jugada === 'reiniciar') {
+    s.juego = partidaNueva_(j.turnos);
+    return;
+  }
+  if (!j.actual) throw aviso_('La partida terminó.');
+  var antes = JSON.parse(JSON.stringify(j));
+  antes.anterior = null;
+  if (pedido.jugada === 'abrir') {
+    var regalo = validarTexto_(pedido.regalo, 60);
+    if (!regalo) throw aviso_('Escribí qué regalo abrió.');
+    j.regalos.push({ nombre: regalo, tiene: j.actual, robos: 0 });
+    j.actual = j.siguiente < j.turnos.length ? j.turnos[j.siguiente++] : '';
+    j.bloqueado = -1;
+  } else if (pedido.jugada === 'robar') {
+    var i = Number(pedido.regalo);
+    var r = j.regalos[i];
+    if (!r) throw aviso_('Ese regalo no existe.');
+    if (r.robos >= MAX_ROBOS_) throw aviso_('Ese regalo ya se robó ' + MAX_ROBOS_ + ' veces: queda fijo.');
+    if (i === j.bloqueado) throw aviso_('No se puede recuperar en el acto el regalo que le acaban de robar.');
+    if (r.tiene === j.actual) throw aviso_('Ese regalo ya es suyo.');
+    var robado = r.tiene;
+    r.tiene = j.actual;
+    r.robos++;
+    j.actual = robado;
+    j.bloqueado = i;
+  } else {
+    throw aviso_('Jugada desconocida.');
+  }
+  j.anterior = antes;
+}
+
+function textoTurnos_(s, yo) {
+  var j = s.juego || { turnos: [] };
+  var lineas = ['🎲 ' + s.evento.nombre.toUpperCase(), '📅 ' + fechaLarga_(s.evento.fecha), ''];
+  aCargoDe_(s, yo).forEach(function (p, k) {
+    var n = j.turnos.indexOf(p.id) + 1;
+    if (n) lineas.push((k ? p.nombre + ': turno ' : 'Tu turno: ') + n + ' de ' + j.turnos.length);
+  });
+  lineas.push('', 'Cada uno trae un regalo envuelto. En tu turno abrís uno nuevo o le robás uno ya abierto a otra persona. A quien le roban, vuelve a jugar. Un regalo se roba hasta ' + MAX_ROBOS_ + ' veces.');
+  return lineas.join('\n');
+}
+
 /* ---------- Telegram ----------
  * La clave del bot va en Propiedades del script (TELEGRAM_TOKEN). Cada persona conecta su chat desde Mi regalo.
  * Un disparador revisa el bot cada minuto (se crea solo con la primera conexión). Los vínculos viven en yori.telegram;
@@ -1448,8 +1538,9 @@ function tgRegalo_(chat, vinculos) {
   vinculos.forEach(function (v) {
     var s = v.s;
     if (s.estado !== 'sorteado') return tgDecir_(chat, s.evento.nombre + ': todavía no se hizo el sorteo.');
+    if (esRobar_(s)) return tgDecir_(chat, textoTurnos_(s, v.yo));
     var parejas = mostrar_(s.parejas);
-    var icono = { navidad: '🎄', amigo: '🎁', oficina: '✨', distancia: '📦' }[s.evento.ocasion] || '🎄';
+    var icono = { navidad: '🎄', amigo: '🎁', oficina: '✨', distancia: '📦', robar: '🎲' }[s.evento.ocasion] || '🎄';
     var lineas = [icono + ' ' + s.evento.nombre.toUpperCase(), '📅 ' + fechaLarga_(s.evento.fecha)];
     var nombre = function (x) { return buscarPersona_(s, x.a).nombre; };
     var deseos = function (otra) {
@@ -1808,11 +1899,14 @@ function ocultarMail_(mail) {
 function yo_(pedido) {
   var s = abrir_(pedido.id);
   var p = personaConToken_(s, pedido.token);
-  if (!p.entro) {
+  // En Robar regalos, entrar ya es ver el turno (propio y de los menores a cargo).
+  var veTurno = esRobar_(s) && s.estado === 'sorteado';
+  if (!p.entro || (veTurno && !p.vio)) {
     conCandado_(function () {
       s = abrir_(pedido.id);
       p = personaConToken_(s, pedido.token);
       p.entro = true;
+      if (veTurno) s.personas.forEach(function (x) { if (x.id === p.id || gestiona_(x, p)) x.vio = true; });
       guardar_(s);
     });
   }
@@ -1822,6 +1916,7 @@ function yo_(pedido) {
     organizador: s.organizador.nombre,
     evento: { nombre: s.evento.nombre, fecha: s.evento.fecha, presupuesto: s.evento.presupuesto, mensaje: s.evento.mensaje, modalidad: s.evento.modalidad, ocasion: s.evento.ocasion || 'navidad' },
     sorteado: s.estado === 'sorteado',
+    juego: verJuego_(s),
     regala: regala_(s, p),
     vio: p.vio === true,
     // Evento con gestión familiar: la persona ve también "Mi familia".
@@ -2300,7 +2395,7 @@ function enviarLinks_(sorteo, envios) {
         responderA: sorteo.organizador.mail,
         asunto: sorteado ? 'Ya se hizo el Sorteo Navideño' : envio.pin ? 'Te invitaron a un Sorteo Navideño' : 'Tu link de yori',
         titulo: 'Hola, ' + envio.persona.nombre,
-        texto: (sorteo.evento.mensaje ? sorteo.evento.mensaje + '\n\n' : '') + (sorteado ? organiza + ' hizo el sorteo de Navidad. Entrá para ver a quién le regalás y cargar tu lista de deseos.'
+        texto: (sorteo.evento.mensaje ? sorteo.evento.mensaje + '\n\n' : '') + (sorteado ? (esRobar_(sorteo) ? organiza + ' sorteó los turnos de Robar regalos. Entrá para ver tu turno y cómo se juega.' : organiza + ' hizo el sorteo de Navidad. Entrá para ver a quién le regalás y cargar tu lista de deseos.')
           : envio.pin ? organiza + ' te invitó a participar de su sorteo de Navidad.'
             : 'Con este link volvés a entrar al sorteo que organiza ' + organiza + '.') +
           (envio.pin ? ' Abrí el link y escribí este PIN para validar tu nombre. Es personal: no lo compartas. Una vez adentro, podés crear una contraseña para volver a entrar con tu mail.' : ' El link es privado: no lo reenvíes.'),
