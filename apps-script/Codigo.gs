@@ -331,7 +331,7 @@ function guardarEvento_(s, pedido) {
   s.evento = leerEvento_(pedido, s.evento.ocasion);
 }
 
-var OCASIONES_ = { navidad: 'Navidad en familia', amigo: 'Amigo Invisible', oficina: 'Regalos en la oficina' };
+var OCASIONES_ = { navidad: 'Navidad en familia', amigo: 'Amigo Invisible', oficina: 'Regalos en la oficina', distancia: 'Amigo Invisible a distancia' };
 
 function leerEvento_(pedido, ocasionActual) {
   var ocasion = OCASIONES_[pedido.ocasion] ? pedido.ocasion : ocasionActual || 'navidad';
@@ -1449,7 +1449,7 @@ function tgRegalo_(chat, vinculos) {
     var s = v.s;
     if (s.estado !== 'sorteado') return tgDecir_(chat, s.evento.nombre + ': todavía no se hizo el sorteo.');
     var parejas = mostrar_(s.parejas);
-    var icono = { navidad: '🎄', amigo: '🎁', oficina: '✨' }[s.evento.ocasion] || '🎄';
+    var icono = { navidad: '🎄', amigo: '🎁', oficina: '✨', distancia: '📦' }[s.evento.ocasion] || '🎄';
     var lineas = [icono + ' ' + s.evento.nombre.toUpperCase(), '📅 ' + fechaLarga_(s.evento.fecha)];
     var nombre = function (x) { return buscarPersona_(s, x.a).nombre; };
     var deseos = function (otra) {
@@ -1501,7 +1501,7 @@ function marcarVisto_(id, ids) {
 /** Los datos tal como los cargó la persona, en viñetas. */
 function textoPistas_(p) {
   var talles = { superior: 'arriba', inferior: 'abajo', calzado: 'calzado', otro: 'otro' };
-  var textos = [['recibir', 'Le gustaría recibir'], ['preferencias', 'Preferencias'], ['personajes', 'Personajes favoritos'], ['pistas', 'Pistas'], ['evitar', 'Mejor evitar']];
+  var textos = [['recibir', 'Le gustaría recibir'], ['preferencias', 'Preferencias'], ['personajes', 'Personajes favoritos'], ['pistas', 'Pistas'], ['evitar', 'Mejor evitar'], ['direccion', 'Dirección de envío']];
   var lista = function (xs) { return xs.length > 1 ? xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1] : xs.join(''); };
   return pistasDe_(p).map(function (x) {
     var l = [];
@@ -1931,7 +1931,7 @@ function guardarDeseos_(pedido) {
 
 /* ---------- Lista de deseos ---------- */
 
-// Se guarda en persona.deseos: { compartir, talles, gustos, preferencias, recibir, evitar, pistas, personajes, hijos }.
+// Se guarda en persona.deseos: { compartir, talles, gustos, preferencias, recibir, evitar, pistas, personajes, direccion, hijos }.
 // Los hijos viven acá y nunca en s.personas, que es lo único que recibe el sorteo.
 
 var TALLES_ = ['superior', 'inferior', 'calzado', 'otro'];
@@ -1951,6 +1951,7 @@ function leerPerfil_(valor, conHijos) {
   TALLES_.forEach(function (t) { perfil.talles[t] = texto_(talles[t]); });
   if (Array.isArray(x.gustos)) perfil.gustos = x.gustos.map(texto_).filter(String);
   TEXTOS_.forEach(function (t) { perfil[t] = texto_(x[t]); });
+  perfil.direccion = texto_(x.direccion);
   if (conHijos) {
     perfil.hijos = (Array.isArray(x.hijos) ? x.hijos : []).filter(function (h) { return h && h.id; }).map(function (h) {
       var hijo = leerPerfil_(h, false);
@@ -1980,6 +1981,7 @@ function pistasDe_(p) {
     if (Object.keys(talles).length) visible.talles = talles;
     if (x.gustos.length) visible.gustos = x.gustos;
     TEXTOS_.forEach(function (t) { if (x[t]) visible[t] = x[t]; });
+    if (x.direccion) visible.direccion = x.direccion;
     return visible;
   }).filter(function (x) { return Object.keys(x).length > 1; });
 }
@@ -2024,6 +2026,7 @@ function guardarPerfil_(pedido) {
 /** Una página abierta antes de existir un dato no lo envía: no se borra. */
 function conservar_(perfil, anterior, datos) {
   if (datos && datos.personajes === undefined) perfil.personajes = anterior.personajes;
+  if (datos && datos.direccion === undefined) perfil.direccion = anterior.direccion || '';
 }
 
 function quitarPerfil_(pedido) {
@@ -2054,7 +2057,7 @@ function dejarDeCompartir_(pedido) {
 
 /** Tamaño del contenido, sin contar el permiso de compartir ni los perfiles de hijos. */
 function largoPerfil_(x) {
-  return JSON.stringify([x.nombre || '', x.talles, x.gustos, x.preferencias, x.recibir, x.evitar, x.pistas, x.personajes]).length;
+  return JSON.stringify([x.nombre || '', x.talles, x.gustos, x.preferencias, x.recibir, x.evitar, x.pistas, x.personajes, x.direccion || '']).length;
 }
 
 function tieneLista_(p) {
@@ -2089,6 +2092,7 @@ function validarPerfil_(datos) {
   var perfil = leerPerfil_(datos, false);
   perfil.compartir = !!datos && datos.compartir === true;
   TALLES_.forEach(function (t) { if (perfil.talles[t].length > 30) throw aviso_('Cada talle admite hasta 30 caracteres.'); });
+  if (perfil.direccion.length > 200) throw aviso_('La dirección admite hasta 200 caracteres.');
   if (perfil.gustos.length > MAX_GUSTOS) throw aviso_('Elegí hasta ' + MAX_GUSTOS + ' gustos.');
   perfil.gustos.forEach(function (g) { if (g.length > 30) throw aviso_('Cada gusto admite hasta 30 caracteres.'); });
   var largo = TEXTOS_.reduce(function (suma, t) { return suma + perfil[t].length; }, 0);

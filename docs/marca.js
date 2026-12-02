@@ -5,12 +5,14 @@ const MARCA = {
   lema: 'Inteligencia que conecta momentos',
   significado: 'yori viene del japonés 寄り: acercarse, reunirse. Un lugar para encontrarnos y regalarnos momentos.',
   firma: 'Powered by GIWA',
-  web: 'https://giwa-ia.com/',
+  web: 'https://www.giwa-ia.com/',
   simbolo: '<img src="img/flor.svg" alt="">'
 };
 
 const trazo = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICONOS = {
+  reglas: trazo('<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h4"/>'),
+  modos: trazo('<rect x="4" y="4" width="7" height="7" rx="3.500"/><rect x="13" y="4" width="7" height="7" rx="1.500"/><path d="M7.500 13l3.500 7H4zM16.500 13v7M13 16.500h7"/>'),
   inicio: trazo('<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/>'),
   resumen: trazo('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
   personas: trazo('<circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2.5 20c0-4 2.5-6 5.500-6s5.500 2 5.500 6M15 15c3-.5 6 1 6.500 5"/>'),

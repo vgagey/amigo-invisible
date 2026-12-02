@@ -242,7 +242,9 @@ async function navegar() {
     else if (ruta === 'm') await pantallaRegalo(id, extra, vigente, otro);
     else if (ruta === 'f') await pantallaFamilia(id, extra, vigente);
     else if (ruta === 'e') await abrirMisEventos(id, vigente);
-    else if (ruta === 'navidad') pantallaPortal('navidad');
+    else if (ruta === 'navidad') pantallaPortal();
+    else if (ruta === 'modos') pantallaModos();
+    else if (ruta === 'reglas') pantallaReglas();
     else if (ruta === 'crear') pantallaCrear(id);
     else if (ruta === 'portal' || (!ruta && location.hash !== '#/' && sesiones.length)) pantallaPortal();
     else pantallaIngreso();
@@ -336,28 +338,65 @@ function listaDeEventos(filtro) {
   return zona;
 }
 
-/** Inicio y cada ocasión (filtro): los sorteos primero, sin pantallas intermedias. */
-function pantallaPortal(filtro) {
-  const hay = sesiones.some((s) => !filtro || (s.ocasion || 'navidad') === filtro);
-  conMenu('',
-    h('nav', { 'aria-label': 'Principal' },
-      itemMenu('inicio', 'Inicio', { href: '#/portal', 'aria-current': filtro ? null : 'page' }),
-      itemMenu('especiales', 'Navidad', { href: '#/navidad', 'aria-current': filtro === 'navidad' ? 'page' : null })),
+/** Menú de las pantallas generales. */
+function menuPrincipal(actual) {
+  const item = (clave, texto, href) => itemMenu(clave, texto, { href, 'aria-current': actual === clave ? 'page' : null });
+  return h('nav', { 'aria-label': 'Principal' }, item('inicio', 'Inicio', '#/portal'), item('modos', 'Modos de juego', '#/modos'), item('reglas', 'Reglas', '#/reglas'));
+}
+
+/** Un modo por tarjeta: dibujo, para qué sirve y crear. Los próximos se muestran sin botón. */
+function tarjetasModos() {
+  return h('div', { class: 'modos' },
+    Object.entries(OCASIONES).map(([clave, o], i) => h('a', { class: 'modo tarjeta entra', style: `animation-delay:${i * 0.06}s`, href: '#/crear/' + clave },
+      imagen('ilustra', o.dibujo), h('h3', {}, o.nombre), h('p', { class: 'suave chico' }, o.descripcion), h('span', { class: 'enlace chico' }, 'Crear'))),
+    PROXIMAMENTE.map((o) => h('div', { class: 'modo tarjeta proximo' },
+      imagen('ilustra', 'img/flor.svg'), h('h3', {}, o.nombre), h('p', { class: 'suave chico' }, o.descripcion), h('span', { class: 'suave chico' }, 'Próximamente'))));
+}
+
+/** Inicio: portada, mis eventos y los modos para crear uno nuevo. */
+function pantallaPortal() {
+  conMenu('', menuPrincipal('inicio'),
     h('div', {},
-      h('div', { class: 'entra' }, h('h1', {}, filtro ? ocasionDe(filtro).nombre : 'Mis eventos'),
-        filtro ? null : h('p', { class: 'suave', style: 'margin-top: 4px' }, NAVIDAD.titulo)),
-      hay ? listaDeEventos(filtro)
+      h('section', { class: 'portada entra' },
+        h('p', { class: 'suave chico' }, MARCA.lema),
+        h('h1', {}, 'Conecta momentos, crea encuentros.'),
+        h('p', { class: 'suave' }, 'Organizá tu sorteo navideño, familiar, de oficina o a distancia en segundos.'),
+        h('a', { class: 'boton', href: '#/modos' }, icono('destello'), 'Crear sorteo')),
+      h('h2', { class: 'seccion entra e2' }, 'Mis eventos'),
+      sesiones.length ? listaDeEventos()
         : h('div', { class: 'tarjeta entra' },
-          h('p', {}, sesiones.length ? 'Todavía no tenés sorteos de esta ocasión.' : 'Para ver tus sorteos, entrá con tu mail y tu contraseña.'),
-          sesiones.length ? null : h('a', { class: 'boton', href: '#/', style: 'align-self: flex-start' }, 'Entrar')),
-      h('div', { class: 'acciones entra e2' },
-        h('a', { class: hay ? 'segundo' : 'boton', href: filtro ? '#/crear/' + filtro : '#/crear' }, icono('mas'), hay ? 'Organizar otro encuentro' : 'Organizar un encuentro'),
-        sesiones.length ? enlace('Salir de este dispositivo', () => {
-          if (!confirm('¿Salir de todos los eventos en este dispositivo? Para volver, entrá con tu mail y tu contraseña.')) return;
-          sesiones = [];
-          guardarSesiones();
-          ir('#/');
-        }) : null)));
+          h('p', {}, 'Para ver tus sorteos, entrá con tu mail y tu contraseña.'),
+          h('a', { class: 'boton', href: '#/', style: 'align-self: flex-start' }, 'Entrar')),
+      h('h2', { class: 'seccion entra e2' }, 'Modos de juego'),
+      tarjetasModos(),
+      sesiones.length ? h('div', { class: 'acciones' }, enlace('Salir de este dispositivo', () => {
+        if (!confirm('¿Salir de todos los eventos en este dispositivo? Para volver, entrá con tu mail y tu contraseña.')) return;
+        sesiones = [];
+        guardarSesiones();
+        ir('#/');
+      })) : null));
+}
+
+function pantallaModos() {
+  conMenu('', menuPrincipal('modos'),
+    h('div', {},
+      h('div', { class: 'entra' }, h('h1', {}, 'Modos de juego'), h('p', { class: 'suave', style: 'margin-top: 4px' }, 'Elegí uno. Después te proponemos nombre, fecha, monto y mensaje.')),
+      tarjetasModos()));
+}
+
+function pantallaReglas() {
+  const regla = (titulo, texto) => h('div', { class: 'grupo' }, h('h3', {}, titulo), h('p', { class: 'suave' }, texto));
+  conMenu('', menuPrincipal('reglas'),
+    h('div', {},
+      h('div', { class: 'entra' }, h('h1', {}, 'Reglas'), h('p', { class: 'suave', style: 'margin-top: 4px' }, 'Cómo funciona un sorteo en yori.')),
+      h('div', { class: 'tarjeta reglas entra e2' },
+        regla('El sorteo', 'Lo hace un algoritmo al azar, sin IA. Nadie se regala a sí mismo.'),
+        regla('Exclusiones', 'Quien organiza puede marcar quién no le regala a quién, por ejemplo entre parejas. Si así el sorteo es imposible, yori avisa.'),
+        regla('Reparto', 'Adulto y niño: cada adulto regala a un adulto y a un niño. Por grupo: adultos entre sí y niños entre sí. Hacen falta al menos 3 adultos.'),
+        regla('Menores', 'Siempre a cargo de un adulto, que ve su regalo, sus preferencias y sus mensajes.'),
+        regla('Regalos especiales', 'Un regalo extra para alguien en particular, además del sorteo.'),
+        regla('Mensajes anónimos', 'Podés escribirle a quien le regalás para preguntarle talles o gustos. Nunca sabe quién le escribe.'),
+        regla('Privacidad', 'Quien organiza ve quién ya vio su regalo, pero no quién le regala a quién, salvo en una emergencia.'))));
 }
 
 function proximaFecha() {
@@ -383,16 +422,7 @@ function avisoPrivacidad() {
 /** Primero la ocasión; después los datos, con nombre, monto y mensaje ya propuestos. */
 function pantallaCrear(elegida) {
   const volver = (href) => h('a', { class: 'enlace', href }, 'Volver');
-  if (!OCASIONES[elegida]) {
-    montar(h('header', { class: 'barra' }, marca(), volver(sesiones.length ? '#/portal' : '#/')),
-      h('main', { class: 'centro' },
-        h('div', { class: 'ficha grande vidrio entra' },
-          h('h1', {}, '¿Qué vamos a celebrar?'),
-          h('div', { class: 'ocasiones' }, Object.entries(OCASIONES).map(([clave, o], i) =>
-            h('a', { class: 'ocasion entra', style: `animation-delay:${i * 0.08}s`, href: '#/crear/' + clave }, imagen('', o.dibujo), h('span', {}, o.nombre)))))),
-      pie());
-    return;
-  }
+  if (!OCASIONES[elegida]) return pantallaModos();
   const o = OCASIONES[elegida];
   const navidad = elegida === 'navidad';
   const aviso = zonaAviso();
@@ -416,7 +446,7 @@ function pantallaCrear(elegida) {
   });
   const listo = navidad ? mostrarNavidad : (titulo, bajada, ...hijos) => mostrar(h('h1', {}, titulo), hijos);
   montar(navidad ? copos() : null,
-    h('header', { class: 'barra' }, navidad ? marcaNavidad() : marca(), volver('#/crear')),
+    h('header', { class: 'barra' }, navidad ? marcaNavidad() : marca(), volver('#/modos')),
     h('main', { class: 'centro' },
       ilustracion(elegida, 'flota'),
       h('div', { class: 'ficha vidrio entra' },
@@ -1375,12 +1405,13 @@ function leerPerfil(x) {
     talles: Object.fromEntries(TALLES.map(([k]) => [k, t(o.talles?.[k])])),
     gustos: Array.isArray(o.gustos) ? o.gustos.filter((g) => typeof g === 'string') : [],
     ...Object.fromEntries(TEXTOS.map(([k]) => [k, t(o[k])])),
+    direccion: t(o.direccion),
     hijos: Array.isArray(o.hijos) ? o.hijos.map(leerPerfil) : []
   };
 }
 
 /** Formulario de un perfil. Todo es opcional; lo que se usa menos queda plegado. */
-function formularioPerfil(perfil, deHijo, editable, alGuardar, alRevocar, extra) {
+function formularioPerfil(perfil, deHijo, editable, alGuardar, alRevocar, extra, conDireccion) {
   const aviso = zonaAviso();
   const propios = perfil.gustos.filter((g) => !GUSTOS.includes(g));
   const cuenta = h('p', { class: 'chico suave', hidden: true });
@@ -1402,7 +1433,8 @@ function formularioPerfil(perfil, deHijo, editable, alGuardar, alRevocar, extra)
       compartir: d.get('compartir') === 'on',
       talles: Object.fromEntries(TALLES.map(([k]) => [k, v('talle-' + k)])),
       gustos,
-      ...Object.fromEntries(TEXTOS.map(([k]) => [k, v(k)]))
+      ...Object.fromEntries(TEXTOS.map(([k]) => [k, v(k)])),
+      direccion: conDireccion ? v('direccion') : undefined
     }, v('nombre'));
     aviso.decir('Guardado', 'verde');
   },
@@ -1412,6 +1444,7 @@ function formularioPerfil(perfil, deHijo, editable, alGuardar, alRevocar, extra)
     grupo(deHijo ? 'Sus gustos' : 'Mis gustos', h('div', { class: 'gustos' }, GUSTOS.map((g) => h('label', { class: 'gusto' }, h('input', { type: 'checkbox', name: 'gusto', value: g, checked: perfil.gustos.includes(g) }), g)))),
     deHijo ? h('label', { class: 'campo' }, h('h3', {}, 'Sus personajes favoritos'), h('input', { name: 'personajes', maxlength: 200, autocomplete: 'off', placeholder: '¿Con quién sueña jugar?', value: perfil.personajes }))
       : [grupo('Lo que me gustaría recibir', area('recibir', 'Lo que me gustaría recibir')), h('input', { type: 'hidden', name: 'personajes', value: perfil.personajes })],
+    conDireccion ? grupo('Dirección de envío', h('input', { name: 'direccion', maxlength: 200, autocomplete: 'street-address', 'aria-label': 'Dirección de envío', placeholder: 'Calle, número, ciudad y código postal', value: perfil.direccion }), h('p', { class: 'chico suave' }, 'Solo la ve quien te regala, si compartís.')) : null,
     h('details', { open: !!(propios.length || perfil.talles.otro || masTextos.some(([k]) => perfil[k])) }, h('summary', {}, 'Sumar otra pista'), h('div', { class: 'plegado' },
       h('div', { class: 'dos' },
         campo('Otros gustos, separados por coma', h('input', { name: 'otros', maxlength: 200, autocomplete: 'off', value: propios.join(', ') })),
@@ -1454,7 +1487,7 @@ function verPistas(pistas, adulto) {
     h('dl', {},
       x.talles ? [h('dt', {}, 'Talles'), h('dd', {}, TALLES.filter(([k]) => x.talles[k]).map(([k, t]) => `${t}: ${x.talles[k]}`).join('\n'))] : [],
       x.gustos ? [h('dt', {}, 'Le gusta'), h('dd', {}, x.gustos.join(', '))] : [],
-      [['personajes', 'Personajes favoritos'], ['preferencias', 'Preferencias'], ['recibir', 'Le gustaría recibir'], ['evitar', 'Prefiere evitar'], ['pistas', 'Otra pista']]
+      [['personajes', 'Personajes favoritos'], ['preferencias', 'Preferencias'], ['recibir', 'Le gustaría recibir'], ['evitar', 'Prefiere evitar'], ['pistas', 'Otra pista'], ['direccion', 'Dirección de envío']]
         .map(([k, t]) => x[k] ? [h('dt', {}, t), h('dd', {}, x[k])] : [])))));
 }
 
@@ -1537,12 +1570,14 @@ async function pantallaRegalo(id, persona, vigente, abrirEn) {
 
   /* ---------- Preferencias: una pestaña por persona ---------- */
 
-  const vacioPerfil = (p) => !p.gustos.length && !Object.values(p.talles).some(Boolean) && !TEXTOS.some(([k]) => p[k]);
+  const vacioPerfil = (p) => !p.gustos.length && !Object.values(p.talles).some(Boolean) && !TEXTOS.some(([k]) => p[k]) && !p.direccion;
   const visible = (p) => ({
     talles: TALLES.some(([k]) => p.talles[k]) ? Object.fromEntries(TALLES.filter(([k]) => p.talles[k]).map(([k]) => [k, p.talles[k]])) : undefined,
     gustos: p.gustos.length ? p.gustos : undefined,
-    ...Object.fromEntries(TEXTOS.filter(([k]) => p[k]).map(([k]) => [k, p[k]]))
+    ...Object.fromEntries(TEXTOS.filter(([k]) => p[k]).map(([k]) => [k, p[k]])),
+    direccion: p.direccion || undefined
   });
+  const pideDireccion = !!ocasionDe(yo.evento.ocasion).direccion;
 
   /** Siempre abre en consulta con lo último guardado. "Editar" abre el formulario; al guardar vuelve a la consulta y lo confirma. */
   function perfil(datos, deHijo, guardar, revocar, extra) {
@@ -1564,7 +1599,7 @@ async function pantallaRegalo(id, persona, vigente, abrirEn) {
           await guardar(d, nombre);
           actual = { ...actual, ...d };
           resumen(true);
-        }, revocar, extra && extra()),
+        }, revocar, extra && extra(), !deHijo && pideDireccion),
         enlace('Cancelar', () => resumen(false)));
     }
     // Un perfil nuevo de hijo necesita nombre: arranca en edición.
@@ -1697,11 +1732,24 @@ async function pantallaRegalo(id, persona, vigente, abrirEn) {
     return { zona, cargar: () => pedir('nucleo', acceso).then(mostrarNucleo, (error) => zona.replaceChildren(h('p', { class: 'rojo' }, error.message))) };
   }
 
+  // Mi regalo o el de un familiar que gestiono: uno por vez, igual que en Mensajes.
+  const miRegalo = h('div', { class: 'grupo' }, regalosDe(yo, true), (yo.especiales || []).map(filaEspecial));
+  const deFamilia = yo.aCargo.filter((n) => n.regala).map((n) => [n.nombre, regalosDe(n, false)]);
+  const elegirRegalo = h('div', { class: 'grupo' });
+  function verRegalo(i) {
+    miRegalo.hidden = i >= 0;
+    deFamilia.forEach(([, z], j) => { z.hidden = j !== i; });
+    const opcion = (valor, texto, activo) => h('button', { type: 'button', 'aria-pressed': String(activo), onclick: () => verRegalo(valor) }, texto);
+    elegirRegalo.replaceChildren(
+      h('p', { class: 'suave chico' }, '¿Qué querés consultar?'),
+      h('div', { class: 'seg' }, opcion(-1, 'Mi regalo', i < 0), opcion(0, 'Mi familia', i >= 0)),
+      i >= 0 ? h('div', { class: 'seg' }, deFamilia.map(([n], j) => opcion(j, n, j === i))) : null);
+  }
+  if (deFamilia.length) verRegalo(-1);
   const regalo = h('main', {}, h('div', { class: 'columna' },
     h('h2', {}, 'A quién le regalo'),
-    regalosDe(yo, true),
-    yo.aCargo.filter((n) => n.regala).map((n) => regalosDe(n, false)),
-    (yo.especiales || []).map(filaEspecial),
+    deFamilia.length ? elegirRegalo : null,
+    miRegalo, deFamilia.map(([, z]) => z),
     deOtro));
   const preferencias = h('main', { hidden: true }, h('div', { class: 'columna' },
     h('div', {}, h('h2', {}, 'Mis preferencias'), h('p', { class: 'suave chico' }, 'Contale a yori qué te gusta. Todo es opcional.')),
