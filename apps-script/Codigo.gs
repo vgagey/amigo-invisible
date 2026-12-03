@@ -2437,7 +2437,23 @@ function enviarMail_(m) {
       '<p style="margin:0;font-size:11px;color:#4a5875">yori · Powered by GIWA</p></div>'
   };
   if (m.responderA) opciones.replyTo = m.responderA;
+  // Primero desde el alias. Sin permiso de Gmail o sin el alias habilitado en la cuenta, sale como siempre.
+  try {
+    GmailApp.sendEmail(opciones.to, opciones.subject, opciones.body, { htmlBody: opciones.htmlBody, name: opciones.name, replyTo: opciones.replyTo, from: REMITENTE_ });
+    return;
+  } catch (error) {
+    console.warn('Alias no disponible: ' + error.message);
+  }
   MailApp.sendEmail(opciones);
+}
+
+/** Remitente de los mails. Tiene que estar en "Enviar como" de la cuenta que publica el script. */
+var REMITENTE_ = 'do_not_reply@giwa-ia.com';
+
+/** Ejecutar una vez desde el editor: autoriza Gmail y muestra si el alias está habilitado. */
+function autorizarRemitente() {
+  var alias = GmailApp.getAliases();
+  console.log(alias.indexOf(REMITENTE_) >= 0 ? 'Alias listo: ' + REMITENTE_ : 'Falta habilitar ' + REMITENTE_ + '. Alias: ' + alias.join(', '));
 }
 
 function escapar_(texto) {
