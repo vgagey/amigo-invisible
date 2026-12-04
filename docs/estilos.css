@@ -97,7 +97,7 @@ details[open] > summary { margin-bottom: 4px; }
 .marca { position: relative; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-size: 22px; font-weight: 700; letter-spacing: -.6px; }
 .marca > span img { display: block; width: 34px; height: 34px; filter: drop-shadow(0 3px 6px rgb(80 120 255 / .3)); transition: transform .6s cubic-bezier(.2, .8, .2, 1); }
 .marca:hover > span img { transform: rotate(36deg) scale(1.08); }
-.marco { position: relative; flex: 1; display: flex; width: min(1200px, calc(100% - 64px)); min-height: calc(100vh - 64px); margin: 32px auto; overflow: hidden; }
+.marco { position: relative; flex: 1; display: flex; width: min(1200px, calc(100% - 64px)); min-height: calc(100vh - 64px); margin: 32px auto; overflow: clip; }
 .lado { flex: none; width: 214px; padding: 28px 20px; display: flex; flex-direction: column; gap: 24px; background: linear-gradient(160deg, rgb(168 85 247 / .1), rgb(0 144 255 / .06) 45%, rgb(0 255 192 / .05) 80%); }
 .lado nav { display: flex; flex-direction: column; gap: 4px; }
 .item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 12px; font-weight: 500; text-align: left; transition: background .2s, color .2s, transform .2s; }
@@ -216,15 +216,11 @@ button.especial:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgb
 .especial > img { width: 48px; }
 .especial b { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 16px; font-weight: 600; }
 .especial .icono { color: #a04bf0; }
-.mio { flex-direction: column; }
-.mio .cab { padding: 12px clamp(18px, 3vw, 36px); border-bottom: 1px solid #edf0f7; }
-.mio .cab p { margin: 0; }
-.mio main { flex: 1; display: flex; flex-wrap: wrap; gap: 24px 40px; padding: 24px clamp(18px, 3vw, 36px) 28px; }
+.mio main { flex: 1; display: flex; flex-wrap: wrap; gap: 24px 40px; }
 .mio main > :first-child { flex: 1 1 320px; min-width: 0; }
 .mio main > :last-child { flex: 1.4 1 380px; min-width: 0; }
 .mio .columna { gap: 14px; }
 .mio main[hidden] { display: none; }
-.mio .vistas { padding: 16px clamp(18px, 3vw, 36px) 0; gap: 24px; }
 .caja { position: relative; overflow: hidden; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 220px; padding: 20px 24px; border-radius: 20px; text-align: center; background: linear-gradient(160deg, #eef5ff, #f6efff 60%, #edfdf8); }
 .caja > img { width: 84px; }
 .mantener { width: 100%; max-width: 300px; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -252,9 +248,6 @@ button.especial:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgb
   .lado nav { flex-direction: row; gap: 0; }
   .lado .item { width: 44px; justify-content: center; padding: 0; }
   .lado .item span:not(.icono), .lado .firma { display: none; }
-  .lado.largo .marca { font-size: 0; gap: 0; }
-  .lado.largo .aparte { display: none; }
-  .lado.largo .item { width: 42px; }
   .cont { padding: 22px 18px; }
   .destacada { padding: 24px; }
   .destacada .flor { width: 130px; right: -12px; margin-top: -65px; opacity: .75; }
@@ -306,9 +299,7 @@ button.especial:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgb
 
 /* Nombre con el lema debajo, chico y discreto */
 .marca-texto { display: flex; flex-direction: column; line-height: 1; }
-.marca-texto small { margin-top: 3px; font-size: 10.5px; font-weight: 400; letter-spacing: 0; color: var(--suave); white-space: nowrap; }
 .significado { max-width: 320px; }
-@media (max-width: 720px) { .lado .marca-texto small { display: none; } }
 
 /* Inicio, Modos de juego y Reglas */
 .portada { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 8px 0 6px; }
@@ -323,7 +314,6 @@ button.especial:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgb
 .modo h3 { font-size: 15px; }
 .modo .enlace { margin-top: auto; }
 .modo:active { transform: scale(.98); }
-.reglas { gap: 20px; }
 @media (max-width: 720px) { .portada h1 { font-size: 24px; } .modos { grid-template-columns: 1fr; } }
 
 /* Robar regalos */
@@ -335,3 +325,58 @@ button.especial:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgb
 .turnos li.actual { color: var(--azul, #0090FF); }
 .turnos li.mio { font-weight: 600; }
 .reglas-robar { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--suave, #4A5875); }
+
+/* Marco global: menú fijo con quien entró */
+.lado .quien { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
+.lado .firma { margin-top: 0; }
+.yo { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; font-weight: 500; }
+.inicial { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: #fff; color: #7a2fd0; font-weight: 600; box-shadow: 0 4px 12px rgb(80 90 200 / .12); }
+.quien .enlace { padding-left: 12px; font-size: 13px; }
+.item-crear .icono { color: #8e3bea; }
+.cont > .fijo { flex: none; }
+.cont .zona h2:first-child, .cont .zona .cab h2 { font-size: 18px; }
+
+/* Encabezado de un sorteo, siempre visible */
+.fijo { position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column; gap: 6px; margin: -30px -36px 0; padding: 18px 36px 0; background: rgb(255 255 255 / .97); border-bottom: 1px solid var(--linea); }
+.sorteo-cab { display: flex; flex-direction: column; gap: 2px; }
+.volver { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-height: 32px; color: var(--suave); font-weight: 500; transition: color .2s; }
+.volver:hover { color: #7a2fd0; }
+.volver .icono svg { width: 16px; height: 16px; }
+.pestanas { display: flex; gap: 22px; overflow-x: auto; scrollbar-width: none; }
+.pestanas .enlace { white-space: nowrap; color: var(--suave); }
+.pestanas .enlace[aria-current], .pestanas .enlace[aria-selected=true] { color: #0a63bd; background-size: 100% 2px; }
+.pie-sorteo { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--linea); }
+
+/* Portada pública */
+.publica { position: relative; flex: 1; display: flex; flex-direction: column; gap: 40px; width: min(1100px, calc(100% - 40px)); margin: 0 auto; padding: 12px 0 40px; }
+.publica > div { display: flex; flex-direction: column; gap: 22px; }
+.heroe { display: grid; grid-template-columns: 1.3fr .7fr; align-items: center; gap: 24px; }
+.heroe .portada h1 { font-size: 34px; }
+.heroe-flor { justify-self: center; width: min(240px, 100%); }
+.pasos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; counter-reset: paso; }
+.pasos li { counter-increment: paso; padding: 18px 20px; border: 1px solid var(--linea); border-radius: 16px; }
+.pasos li::before { content: counter(paso); display: block; margin-bottom: 6px; font-family: "Courier New", monospace; font-weight: 700; color: #7a2fd0; }
+button.modo { text-align: left; }
+.modo[aria-pressed=true] { border-color: var(--violeta); background: #faf5ff; box-shadow: 0 8px 20px rgb(168 85 247 / .14); }
+
+@media (max-width: 760px) {
+  .lado .quien { margin: 0; }
+  .lado .quien .enlace, .yo-nombre, .item-perfil { display: none !important; }
+  .yo { padding: 0; }
+  .lado nav.global { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; justify-content: space-around; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); background: rgb(255 255 255 / .97); border-top: 1px solid var(--linea); }
+  .lado nav.global .item { flex: 1; width: auto; flex-direction: column; gap: 2px; min-height: 54px; padding: 4px 0; font-size: 10.5px; }
+  .lado nav.global .item span:not(.icono) { display: block; }
+  .lado nav.global .item:hover { transform: none; }
+  .marco.entra { animation-name: aparecer; } /* sin transform: la barra inferior queda fija */
+  .cont { padding-bottom: 90px; }
+  .fijo { margin: -22px -18px 0; padding: 12px 18px 0; }
+  .heroe { grid-template-columns: 1fr; }
+  .heroe-flor { display: none; }
+  .heroe .portada h1 { font-size: 26px; }
+  .pasos { grid-template-columns: 1fr; }
+}
+.cont:has(> .fijo) { gap: 22px; }
+.cont > .pie-sorteo, .cont > .avisos { flex: none; }
+.cont > .pie-sorteo { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
+.publica .modo, .pasos li { background: rgb(255 255 255 / .88); }
+.reglas-robar { list-style: disc; }

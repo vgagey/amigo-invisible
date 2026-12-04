@@ -29,7 +29,7 @@ module.exports = function cargar(urlApp) {
   };
   let creada = false;
   const contexto = {
-    console: { error: (...x) => correos.errores.push(x.join(' ')), log() {} },
+    console: { error: (...x) => correos.errores.push(x.join(' ')), log() {}, warn() {} },
     SpreadsheetApp: {
       flush() {},
       getActiveSpreadsheet: () => ({

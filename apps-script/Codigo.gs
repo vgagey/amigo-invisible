@@ -133,8 +133,12 @@ var ACCIONES_ = {
   compartirGestion: compartirGestion_,
   confirmarMail: confirmarMail_,
   rechazarMail: rechazarMail_,
-  eliminarMisDatos: eliminarMisDatos_,
-  eliminarEvento: eliminarEvento_
+  salir: salir_,
+  eliminarEvento: eliminarEvento_,
+  // Cuenta
+  miFamilia: miFamilia_,
+  guardarMiFamilia: guardarMiFamilia_,
+  darseDeBaja: darseDeBaja_
 };
 
 function crear_(pedido) {
@@ -185,7 +189,7 @@ function verAdmin_(s) {
     ingreso: s.ingreso === 'clave' ? 'clave' : 'mail',
     personas: s.personas.map(function (p) {
       return {
-        id: p.id, nombre: p.nombre, tipo: p.tipo, telefono: p.telefono || '', correo: p.correo || '', mail: p.mail, responsable: p.responsable || '',
+        id: p.id, nombre: p.nombre, tipo: p.tipo, telefono: p.telefono || '', correo: p.correo || '', mail: p.mail, responsable: p.responsable || '', acargo: aCargo_(p),
         pareja: p.pareja || '', padres: p.padres || [], mailPropuesto: p.mailPropuesto || '',
         validada: p.validada || '', entro: p.entro === true, vio: p.vio === true, envio: p.envio || ''
       };
@@ -367,6 +371,7 @@ function agregarPersona_(s, pedido) {
     deseos: '',
     sesiones: []
   });
+  leerOtroACargo_(s, s.personas[s.personas.length - 1], pedido);
   guardarRelaciones_(s, s.personas[s.personas.length - 1], pedido);
 }
 
@@ -387,7 +392,7 @@ function editarPersona_(s, pedido) {
   if (p.validada && responsable && !p.responsable) throw aviso_('Ya validó su acceso. Si va a quedar a cargo de otra persona, primero usá Liberar.');
   if (p.validada && contacto.correo !== (p.correo || '')) throw aviso_('Ya validó su mail. Para corregirlo usá Corregir mail; si cambia la persona, usá Liberar.');
   if ((p.responsable || '') !== responsable && (p.responsable || tieneLista_(p))) {
-    if (pedido.vaciar !== true) throw aviso_('Cambia el responsable de ' + p.nombre + '. Para seguir hay que confirmarlo: si tiene deseos cargados, se borran.');
+    if (pedido.vaciar !== true) throw aviso_('Cambia quién está a cargo de ' + p.nombre + '. Para seguir hay que confirmarlo: si tiene deseos cargados, se borran.');
     p.deseos = '';
   }
   if (responsable !== (p.responsable || '')) p.gestores = [];
@@ -397,15 +402,43 @@ function editarPersona_(s, pedido) {
   p.nombre = nombre;
   p.tipo = tipo;
   p.responsable = responsable;
+  leerOtroACargo_(s, p, pedido);
   guardarRelaciones_(s, p, pedido);
+}
+
+/** Un menor está a cargo de uno o dos adultos. El primero es interno (sostiene la gestión); para el usuario son iguales. */
+function aCargo_(p) {
+  return p.responsable ? [p.responsable].concat((p.gestores || []).filter(function (id) { return id !== p.responsable; })) : [];
+}
+
+function nombresACargo_(s, p) {
+  return aCargo_(p).map(function (id) { return buscarPersona_(s, id).nombre; }).join(' y ');
+}
+
+/** Segundo adulto a cargo, opcional. Si el pedido no lo trae, no se toca. */
+function leerOtroACargo_(s, p, pedido) {
+  if (p.tipo !== 'nino' || pedido.otroACargo === undefined) return;
+  if (!pedido.otroACargo) { p.gestores = []; return; }
+  if (pedido.otroACargo === p.responsable) throw aviso_('Elegí a otro adulto.');
+  p.gestores = [adulto_(s, pedido.otroACargo, p.id, 'Quien está a cargo').id];
+}
+
+/** Un adulto deja de estar a cargo: si había otro, sigue ese. Si era el único, no se puede. */
+function soltarACargo_(s, adulto) {
+  var solos = s.personas.filter(function (x) { var a = aCargo_(x); return a.length === 1 && a[0] === adulto.id; });
+  if (solos.length) throw aviso_(adulto.nombre + ' es quien está a cargo de ' + solos.map(function (x) { return x.nombre; }).join(', ') + '. Primero sumá a otro adulto a cargo.');
+  s.personas.forEach(function (x) {
+    if (x.gestores) x.gestores = x.gestores.filter(function (id) { return id !== adulto.id; });
+    if (x.responsable === adulto.id) x.responsable = x.gestores.shift();
+  });
 }
 
 /** Todo menor está a cargo de un único adulto. */
 function leerResponsable_(s, pedido, tipo, idPropio) {
   if (tipo !== 'nino') return '';
-  if (!pedido.responsable) throw aviso_('Elegí quién es el responsable.');
+  if (!pedido.responsable) throw aviso_('Elegí quién está a cargo.');
   var adulto = buscarPersona_(s, pedido.responsable);
-  if (adulto.tipo !== 'adulto' || adulto.id === idPropio) throw aviso_('El responsable tiene que ser un adulto.');
+  if (adulto.tipo !== 'adulto' || adulto.id === idPropio) throw aviso_('Quien está a cargo tiene que ser un adulto.');
   return adulto.id;
 }
 
@@ -455,8 +488,8 @@ function exigirSinRelaciones_(s, p) {
 }
 
 function exigirSinNinos_(s, p) {
-  var ninos = s.personas.filter(function (x) { return x.responsable === p.id; });
-  if (ninos.length) throw aviso_(p.nombre + ' es responsable de ' + ninos.map(function (x) { return x.nombre; }).join(', ') + '. Cambialo primero.');
+  var ninos = s.personas.filter(function (x) { return aCargo_(x).indexOf(p.id) !== -1; });
+  if (ninos.length) throw aviso_(p.nombre + ' está a cargo de ' + ninos.map(function (x) { return x.nombre; }).join(', ') + '. Cambialo primero.');
 }
 
 /* ---------- Propuestas de exclusión ----------
@@ -579,7 +612,7 @@ function mantenerExclusion_(s, pedido) {
 function quitarPersona_(s, pedido) {
   exigirAbierto_(s);
   var p = buscarPersona_(s, pedido.persona);
-  exigirSinNinos_(s, p);
+  soltarACargo_(s, p);
   s.personas = s.personas.filter(function (x) { return x.id !== p.id; });
   s.exclusiones = s.exclusiones.filter(function (e) { return e.de !== p.id && e.a !== p.id; });
   s.especiales = (s.especiales || []).filter(function (e) { return e.de !== p.id && e.a !== p.id; });
@@ -717,18 +750,29 @@ function rechazarMail_(pedido) {
   });
 }
 
-/** La propia persona, o el responsable de un menor, elimina su identidad. */
-function eliminarMisDatos_(pedido) {
+/**
+ * Salir de un sorteo: la persona, o un menor a su cargo, deja de participar de ese evento. La cuenta
+ * de yori sigue. Sin sortear, sale del evento; ya sorteado, queda solo el nombre para no cambiar regalos.
+ */
+function salir_(pedido) {
   return conCandado_(function () {
     var s = abrir_(pedido.id);
     var p = personaPedida_(s, pedido, true);
-    if (!enSupabase_()) throw aviso_('Todavía no se puede desde acá. Pedíselo a quien organiza.');
-    llamar_('select yori.eliminar_persona(?, ?)::text', [s.id, p.id]);
+    if (p.tipo === 'adulto') soltarACargo_(s, p);
+    if (s.estado === 'abierto') {
+      quitarPersona_(s, { persona: p.id });
+    } else {
+      quitarAccesos_(p);
+      p.correo = '';
+      p.telefono = '';
+      p.mailPropuesto = '';
+      p.deseos = '';
+    }
+    guardar_(s);
     return {};
   });
 }
 
-/** Quien organiza elimina el evento completo. */
 function eliminarEvento_(pedido) {
   return conCandado_(function () {
     var s = abrirAdmin_(pedido);
@@ -1724,7 +1768,7 @@ function estadoTelegram_(s) {
   var lineas = s.personas.map(function (p) {
     var n = sin.filter(function (m) { return (m.a === p.id && m.autor === 'regala') || (m.de === p.id && m.autor === 'recibe'); })
       .reduce(function (t, m) { return t + Number(m.n); }, 0);
-    var partes = [p.nombre, p.responsable && !p.correo ? 'a cargo de ' + buscarPersona_(s, p.responsable).nombre : p.validada ? 'entró' : 'no entró'];
+    var partes = [p.nombre, p.responsable && !p.correo ? 'a cargo de ' + nombresACargo_(s, p) : p.validada ? 'entró' : 'no entró'];
     if (regala_(s, p)) partes.push(p.vio ? 'vio su regalo' : 'no vio su regalo');
     if (n) partes.push(n + ' sin leer');
     return partes.join(' · ');
@@ -1926,16 +1970,16 @@ function yo_(pedido) {
     })(familias_(s)),
     aCargo: s.personas.filter(function (x) { return gestiona_(x, p) || parejaFamiliar_(s, x, p); }).map(function (x) {
       if (parejaFamiliar_(s, x, p)) return { persona: x.id, nombre: x.nombre, pareja: true, deseos: textoDeseos_(x), lista: leerLista_(x.deseos), regala: regala_(s, x), vio: x.vio === true, responsable: '', compartible: [] };
-      var con = s.personas.filter(function (y) { return y.tipo === 'adulto' && y.id !== p.id && (y.id === p.pareja || (x.padres || []).indexOf(y.id) !== -1); });
+      var con = s.personas.filter(function (y) { return y.tipo === 'adulto' && y.id !== p.id && y.id !== x.responsable && (y.id === p.pareja || (x.padres || []).indexOf(y.id) !== -1); });
       return {
         persona: x.id, nombre: x.nombre, deseos: textoDeseos_(x), lista: leerLista_(x.deseos), regala: regala_(s, x), vio: x.vio === true,
-        responsable: x.responsable === p.id ? '' : (buscarPersona_(s, x.responsable).nombre),
-        compartible: x.responsable !== p.id ? [] : con.map(function (y) { return { persona: y.id, nombre: y.nombre, activo: (x.gestores || []).indexOf(y.id) !== -1 }; })
+        otros: aCargo_(x).filter(function (id) { return id !== p.id; }).map(function (id) { return buscarPersona_(s, id).nombre; }).join(' y '),
+        compartible: con.map(function (y) { return { persona: y.id, nombre: y.nombre, activo: (x.gestores || []).indexOf(y.id) !== -1 }; })
       };
     }),
     // Hijos que están a cargo de otro adulto, para explicar por qué no aparecen.
     deOtro: s.personas.filter(function (x) { return (x.padres || []).indexOf(p.id) !== -1 && !gestiona_(x, p) && x.responsable; }).map(function (x) {
-      return { nombre: x.nombre, responsable: buscarPersona_(s, x.responsable).nombre };
+      return { nombre: x.nombre, acargo: nombresACargo_(s, x) };
     }),
     // Los especiales adicionales no son sorpresa para quien los da.
     especiales: s.estado !== 'sorteado' ? [] : regalosDe_(s, {}, p.id).map(function (x) { return verRegalo_(s, x); }),
@@ -1972,18 +2016,20 @@ function gestiona_(menor, adulto) {
   return menor.responsable === adulto.id || (menor.gestores || []).indexOf(adulto.id) !== -1;
 }
 
-/** El responsable comparte, o deja de compartir, la gestión de un menor con su pareja o el otro progenitor. */
+/** Quien está a cargo de un menor suma, o quita, a su pareja o al otro progenitor. Como máximo dos adultos a cargo. */
 function compartirGestion_(pedido) {
   return conCandado_(function () {
     var s = abrir_(pedido.id);
     var yo = personaConToken_(s, pedido.token);
     var menor = buscarPersona_(s, pedido.persona);
-    if (menor.responsable !== yo.id) throw aviso_('Solo el responsable puede compartir la gestión.');
+    if (!gestiona_(menor, yo)) throw aviso_('Esta persona no está a tu cargo.');
     var otro = buscarPersona_(s, pedido.con);
+    if (otro.id === menor.responsable) throw aviso_(otro.nombre + ' ya está a cargo de ' + menor.nombre + '.');
     if (otro.tipo !== 'adulto' || otro.id === yo.id || (yo.pareja !== otro.id && (menor.padres || []).indexOf(otro.id) === -1)) {
       throw aviso_('Solo se comparte con tu pareja o con su otro progenitor.');
     }
     menor.gestores = (menor.gestores || []).filter(function (id) { return id !== otro.id; }).concat(pedido.activo === true ? [otro.id] : []);
+    if (aCargo_(menor).length > 2) throw aviso_('Ya hay dos adultos a cargo de ' + menor.nombre + '.');
     guardar_(s);
     return {};
   });
@@ -2168,12 +2214,12 @@ function tieneLista_(p) {
 function exigirHijoLibre_(s, p, nombre) {
   var igual = function (x) { return x.toLowerCase() === nombre.toLowerCase(); };
   var propios = s.personas.filter(function (x) { return x.responsable === p.id || (x.padres || []).indexOf(p.id) !== -1; });
-  if (propios.some(function (x) { return igual(x.nombre); })) throw aviso_(nombre + ' ya participa del sorteo y tiene un responsable.');
+  if (propios.some(function (x) { return igual(x.nombre); })) throw aviso_(nombre + ' ya participa del sorteo y tiene adultos a cargo.');
   var vinculados = [p.pareja].concat(propios.reduce(function (l, x) { return l.concat(x.padres || []); }, []));
   var repetido = s.personas.some(function (x) {
     return x.id !== p.id && vinculados.indexOf(x.id) !== -1 && leerLista_(x.deseos).hijos.some(function (h) { return igual(h.nombre); });
   });
-  if (repetido) throw aviso_(nombre + ' ya fue incorporado por otra persona, que es su responsable.');
+  if (repetido) throw aviso_(nombre + ' ya fue incorporado por otra persona, que está a cargo.');
 }
 
 function lugarDeHijo_(lista, id) {
@@ -2483,6 +2529,112 @@ function buscarFila_(hoja, id) {
   return 0;
 }
 
+/* ---------- Mi Familia ----------
+ * Familia permanente de la cuenta: la persona del mail de quien entra (el de quien organiza, o el
+ * comprobado de quien participa). Se prueba con un acceso propio ya guardado en el dispositivo.
+ * No depende de ningún sorteo ni cambia los existentes. Los miembros son contactos, no identidades:
+ * no crean personas y nunca se reconocen por el nombre. */
+
+function mailDeCuenta_(pedido) {
+  if (pedido.persona === 'admin') return abrirAdmin_(pedido).organizador.mail;
+  var p = personaConToken_(abrir_(pedido.id), pedido.token);
+  if (!p.mail) throw aviso_('Para guardar tu familia, entrá con tu mail.');
+  return p.mail;
+}
+
+function leerFamilia_(mail) {
+  if (enSupabase_()) return JSON.parse(llamar_('select yori.familia_leer(?)::text', [mail])[0]);
+  return JSON.parse(PropertiesService.getScriptProperties().getProperty('familia:' + mail) || '{"miembros":[],"relaciones":[]}');
+}
+
+/** Pareja, madre o padre, y uno o dos adultos a cargo de cada menor. */
+function comoPersonas_(f) {
+  var por = {};
+  var personas = f.miembros.map(function (m) {
+    return por[m.id] = { id: m.id, nombre: m.nombre, tipo: m.tipo, mail: m.mail || '', pareja: '', padres: [], acargo: [] };
+  });
+  f.relaciones.forEach(function (r) {
+    var de = por[r.de], a = por[r.a];
+    if (!de || !a) return;
+    if (r.tipo === 'pareja') de.pareja = a.id;
+    else if (r.tipo === 'progenitor') a.padres.push(de.id);
+    else if (r.tipo === 'responsable') a.acargo.push(de.id);
+  });
+  return { personas: personas };
+}
+
+function miFamilia_(pedido) {
+  return comoPersonas_(leerFamilia_(mailDeCuenta_(pedido)));
+}
+
+/** Guarda la familia completa. Los nuevos traen una clave provisoria como id. */
+function guardarMiFamilia_(pedido) {
+  return conCandado_(function () {
+    var mail = mailDeCuenta_(pedido);
+    var f = validarFamilia_(pedido.personas);
+    if (enSupabase_()) return comoPersonas_(JSON.parse(llamar_('select yori.familia_guardar(?, ?::jsonb)::text', [mail, JSON.stringify(f)])[0]));
+    var antes = leerFamilia_(mail).miembros.map(function (m) { return m.id; });
+    var ids = {};
+    f.miembros.forEach(function (m) { ids[m.clave] = antes.indexOf(m.clave) !== -1 ? m.clave : Utilities.getUuid(); });
+    var guardada = {
+      miembros: f.miembros.map(function (m) { return { id: ids[m.clave], nombre: m.nombre, tipo: m.tipo, mail: m.mail }; }),
+      relaciones: f.relaciones.map(function (r) { return { tipo: r.tipo, de: ids[r.de], a: ids[r.a] }; })
+    };
+    PropertiesService.getScriptProperties().setProperty('familia:' + mail, JSON.stringify(guardada));
+    return comoPersonas_(guardada);
+  });
+}
+
+function validarFamilia_(personas) {
+  if (!Array.isArray(personas) || personas.length > 80) throw aviso_('Revisá la familia: tiene demasiadas personas.');
+  var por = {}, entrada = {}, nombres = {};
+  var miembros = personas.map(function (x) {
+    var m = { clave: String(x.id || ''), nombre: validarNombre_(x.nombre), tipo: validarTipo_(x.tipo), mail: validarMail_(x.mail) };
+    if (!m.clave || por[m.clave]) throw aviso_('Revisá la familia: hay una persona repetida.');
+    if (nombres[m.nombre.toLowerCase()]) throw aviso_('Ya hay alguien llamado ' + m.nombre + '. Usá otro nombre.');
+    nombres[m.nombre.toLowerCase()] = true;
+    por[m.clave] = m;
+    entrada[m.clave] = x;
+    return m;
+  });
+  var adulto = function (clave, yo, quien) {
+    if (!por[clave] || por[clave].tipo !== 'adulto' || clave === yo) throw aviso_(quien + ' tiene que ser otro adulto de la familia.');
+    return clave;
+  };
+  var relaciones = [];
+  miembros.forEach(function (m) {
+    var x = entrada[m.clave], yo = m.clave;
+    if (m.tipo === 'adulto') {
+      if (!x.pareja) return;
+      adulto(x.pareja, yo, 'La pareja');
+      if (entrada[x.pareja].pareja !== yo) throw aviso_(por[x.pareja].nombre + ' ya tiene otra pareja cargada.');
+      relaciones.push({ tipo: 'pareja', de: yo, a: x.pareja });
+      return;
+    }
+    var acargo = (x.acargo || []).filter(function (id, i, lista) { return lista.indexOf(id) === i; });
+    if (!acargo.length) throw aviso_('Elegí quién está a cargo de ' + m.nombre + '.');
+    if (acargo.length > 2) throw aviso_('Como máximo dos adultos a cargo de ' + m.nombre + '.');
+    acargo.forEach(function (a) { relaciones.push({ tipo: 'responsable', de: adulto(a, yo, 'Quien está a cargo'), a: yo }); });
+    (x.padres || []).slice(0, 2).forEach(function (p) { relaciones.push({ tipo: 'progenitor', de: adulto(p, yo, 'Madre / Padre'), a: yo }); });
+  });
+  return { miembros: miembros, relaciones: relaciones };
+}
+
+/**
+ * Darme de baja de yori: borra la cuenta y sus datos personales en todo yori, también de los Mi Familia
+ * de otras personas. En sorteos ya hechos queda solo el nombre, para no cambiar regalos. No sale de
+ * ningún sorteo por separado ni avisa a nadie.
+ */
+function darseDeBaja_(pedido) {
+  return conCandado_(function () {
+    if (pedido.confirmar !== true) throw aviso_('Falta confirmar la baja.');
+    var mail = mailDeCuenta_(pedido);
+    if (!enSupabase_()) throw aviso_('Todavía no se puede desde acá.');
+    llamar_('select yori.dar_de_baja(?)::text', [mail]);
+    return {};
+  });
+}
+
 /* ---------- Supabase (schema yori) ----------
  * Se usa cuando la propiedad ALMACEN es "supabase". Apps Script entra como yori_app, que
  * solo puede ejecutar las funciones de yori. Los datos van y vienen con la misma forma. */
@@ -2516,6 +2668,7 @@ function llamar_(sql, valores) {
       ['mail sin vincular', 'Ese mail tiene que confirmarse con un código.'],
       ['organiza un evento', 'Primero eliminá los eventos que organizás.'],
       ['es responsable de un menor', 'Sos responsable de un menor en un evento vigente. Pedile a quien organiza que lo pase a otro adulto.'],
+      ['unico a cargo', 'Sos el único adulto a cargo de un menor en un sorteo vigente. Primero sumá a otro adulto a cargo o sacalo del sorteo.'],
       ['sin identidad', 'Esta persona todavía no entró a yori.'],
       ['participantes_evento_id_persona_id_key', 'Ese mail ya es de otra persona de este sorteo.']
     ].filter(function (x) { return texto.indexOf(x[0]) !== -1; })[0];
